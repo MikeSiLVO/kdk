@@ -34,6 +34,7 @@ from kdk.gui.settings import SettingsDialog
 from kdk.gui.start import PATH_ROLE, RecentDelegate, StartScreen, fill_recents
 from kdk.gui.textures import TextureTools
 from kdk.gui.style import TOGGLE_STYLE, control_height, control_style, is_dark, round_popups, severity_colors
+from kdk.libs.addon.addon import Addon
 from kdk.output.payload import relative
 
 ROW_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -703,8 +704,9 @@ class KdkApp(QMainWindow):
         menu.addSeparator()
         group = QActionGroup(menu)
         choice = self._release_choice()
-        implied = skins.implied_release(version).capitalize()
-        entries = [("", f"From addon.xml (checks as {implied})")] + [(r, r.capitalize()) for r in skins.RELEASES]
+        implied = Addon.release_label(skins.implied_release(version))
+        entries = [("", f"From addon.xml (checks as {implied})")] + [(r, Addon.release_label(r))
+                                                                      for r in skins.RELEASES]
         for value, label in entries:
             action = menu.addAction(label)
             action.setCheckable(True)
@@ -745,10 +747,10 @@ class KdkApp(QMainWindow):
         self.gui_pill.setVisible(on_skin and bool(need))
         if not on_skin:
             return
-        name = release.capitalize()
+        name = Addon.release_label(release)
         self.skin_btn.setText(os.path.basename(self._skin))
         self.skin_btn.setToolTip(f"{self._skin}\nClick for the start screen, or the arrow for recent skins")
-        self.release_btn.setText(f"Kodi {name}" if choice else f"Kodi {name} (auto)")
+        self.release_btn.setText(name if choice else f"{name} (auto)")
         self.gui_pill.setText(f"xbmc.gui {version}: {name} will not load it")
         self.gui_pill.setToolTip(f"addon.xml imports xbmc.gui {version}. Set it to {need} for {name}."
                                  " Click to open addon.xml at the import.")

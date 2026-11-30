@@ -12,6 +12,7 @@ from rich.padding import Padding
 from rich.table import Table
 from rich.text import Text
 
+from kdk.libs.addon.addon import Addon
 from kdk.libs.validation.constants import SEVERITY_ERROR, SEVERITY_WARNING
 
 from .payload import counts, relative, severity_counts
@@ -50,7 +51,7 @@ def count_cells(errors, warnings, muted=0):
 def render_summary(result, issues):
     """Render the release, notices, a row per category with something to say, and the totals."""
     release = result.get("kodi_release")
-    checked = f"Kodi {release.capitalize()}  " if release else ""
+    checked = f"{Addon.release_label(release)}  " if release else ""
     console.print()
     console.print(f"  [bold]{result['skin_name']}[/]  [dim]{checked}{result['duration']:.1f}s[/]")
     console.print()

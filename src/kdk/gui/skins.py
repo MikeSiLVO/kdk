@@ -25,14 +25,14 @@ def gui_import(skin_path: str) -> tuple[str, int]:
 
 
 def implied_release(version: str) -> str:
-    """Release used when none is picked: the oldest covering the import, else the newest."""
+    """Release used when none is picked: the oldest covering the import, else newest_release()."""
     wanted = Addon._safe_version_tuple(version)
     if wanted is not None:
         for item in Addon.RELEASES:
             target = Addon._safe_version_tuple(item["gui_version"])
             if target is not None and wanted <= target:
                 return item["name"]
-    return RELEASES[-1]
+    return Addon.newest_release()
 
 
 def needed_import(version: str, release: str) -> str:

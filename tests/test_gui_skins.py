@@ -18,11 +18,12 @@ def test_gui_import_reads_the_version_and_its_line(tmp_path):
 
 
 def test_implied_release_is_the_oldest_covering_the_import():
-    """Each import maps to the oldest release covering it; past them all or missing, the newest."""
+    """Each import maps to the oldest release covering it; past them all or missing, Piers."""
     assert skins.implied_release("5.16.0") == "omega"
     assert skins.implied_release("5.17.0") == "omega"
     assert skins.implied_release("5.18.0") == "piers"
-    assert skins.implied_release("5.19.0") == "piers"
+    assert skins.implied_release("5.19.0") == "q"
+    assert skins.implied_release("5.20.0") == "piers"
     assert skins.implied_release("") == "piers"
 
 
