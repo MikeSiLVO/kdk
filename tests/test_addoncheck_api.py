@@ -65,10 +65,11 @@ class TestDeprecated(AddonCase):
         self.assertEqual(len(self.rows(code(body), "py.deprecated-logged")), 3)
         self.assertEqual(self.rules(code(body), "py.deprecated-logged", release="matrix"), [])
 
-    def test_fanart_only_on_piers(self):
-        """ListItem.setAvailableFanart warns on piers only."""
+    def test_fanart_from_piers_on(self):
+        """ListItem.setAvailableFanart warns on piers and q only."""
         files = code("li = xbmcgui.ListItem('a')\nli.setAvailableFanart([])\n")
         self.assertEqual(self.rules(files, "py.deprecated", release="piers"), ["py.deprecated-logged"])
+        self.assertEqual(self.rules(files, "py.deprecated", release="q"), ["py.deprecated-logged"])
         self.assertEqual(self.rules(files, "py.deprecated"), [])
 
     def test_documented(self):

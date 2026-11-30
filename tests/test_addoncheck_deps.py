@@ -40,6 +40,19 @@ class TestCore(AddonCase):
         files = with_import('<import addon="xbmc.json" version="6.0.0"/>')
         self.assertEqual(self.rules(files, "deps.not-advised", release="matrix"), [])
 
+    def test_q_takes_its_own_core_versions(self):
+        """Q takes xbmc.gui 5.19.0 and gives no advice; Piers stops at 5.18.0."""
+        files = with_import('<import addon="xbmc.gui" version="5.19.0"/>')
+        self.assertEqual(self.rules(files, "deps.abi", release="q"), [])
+        self.assertEqual(self.rules(files, "deps.abi", release="piers"), ["deps.abi-above-branch"])
+        self.assertEqual(self.rules(clean_files(), "deps.not-advised", release="q"), [])
+
+    def test_q_named_in_messages(self):
+        """A message names Q by its number as well as its letter."""
+        files = with_import('<import addon="xbmc.gui" version="5.20.0"/>')
+        message = self.rows(files, "deps.abi", release="q")[0]["message"]
+        self.assertIn("which Kodi 23 (Q)'s first release ships", message)
+
     def test_core_without_version(self):
         """A core import without a version is an error."""
         files = clean_files(imports='    <import addon="xbmc.python"/>')

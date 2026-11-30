@@ -8,7 +8,7 @@ import json
 import os
 
 from .names import Names
-from .releases import display
+from .releases import display, lower
 from .rules import HINT, WARNING, finding
 from .submission import Submission
 
@@ -108,7 +108,7 @@ def _first_uses(rows: list[dict]) -> list[dict]:
 
 
 def _name_rows(sub: Submission, rel: str, node, name: str | None, parents: dict, reported: set) -> list[dict]:
-    """Rows for a name not yet reported on its line: translatePath, removed and deprecated names."""
+    """Rows for a name new to its line, marked seen: translatePath, removed, deprecated names."""
     if not name or (node.lineno, name) in reported:
         return []
     reported.add((node.lineno, name))
@@ -124,7 +124,7 @@ def _name_rows(sub: Submission, rel: str, node, name: str | None, parents: dict,
                         f"{name} no longer exists and raises at run time; {REMOVED[name]}")]
     if sub.release == "matrix":
         return []
-    logged = LOGGED.get(name) or (LOGGED_PIERS.get(name) if sub.release == "piers" else None)
+    logged = LOGGED.get(name) or (LOGGED_PIERS.get(name) if sub.release not in lower("piers") else None)
     if logged:
         return [finding("py.deprecated-logged", path, line, name,
                         f"{name} logs a deprecation warning on every call; use {logged}")]
