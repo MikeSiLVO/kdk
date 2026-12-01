@@ -56,7 +56,7 @@ SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 ABORT_METHODS = ("waitForAbort", "abortRequested")
 CLOCKS = {"time.time", "time.monotonic", "time.perf_counter"}
 LOOP_WAIT = 3.0
-ABORT_POLL = 0.5
+ABORT_POLL = 1.0
 
 
 class FileScope(NamedTuple):
@@ -284,32 +284,36 @@ def _abort_test(test, stops: set[str]) -> bool:
         (isinstance(func, ast.Name) and func.id in stops)
 
 
-def _until_abort(test, stops: set[str]) -> bool:
-    """True when a loop condition turns false once Kodi has asked the add-on to stop."""
-    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
-        return any(_until_abort(value, stops) for value in test.values)
-    return isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not) and _abort_test(test.operand, stops)
-
-
 def _after_abort(node, parents: dict, stops: set[str]) -> bool:
     """True when the node runs only after an abort check returned True."""
     return any(isinstance(parent, ast.If) and child in parent.body and _abort_test(parent.test, stops)
                for child, parent in _enclosing(node, parents))
 
 
+def _checks_abort(test, stops: set[str]) -> bool:
+    """True when an abort check is called anywhere in the condition, whatever the receiver."""
+    return any(isinstance(n, ast.Call) and _abort_test(n, stops) for n in ast.walk(test))
+
+
 def _polls_abort(loop, stops: set[str]) -> bool:
-    """True when the loop leaves once an abort check in its own turns returns True."""
-    if isinstance(loop, ast.While) and _until_abort(loop.test, stops):
+    """True when the loop condition checks abort, or an if in its turns does and leaves the loop."""
+    if isinstance(loop, ast.While) and _checks_abort(loop.test, stops):
         return True
-    stack: list[ast.AST] = list(loop.body)
+    return any(isinstance(node, ast.If) and _checks_abort(node.test, stops) and
+               any(isinstance(s, (ast.Return, ast.Raise, ast.Break)) for s in _own_turn(node.body))
+               for node in _own_turn(loop.body))
+
+
+def _own_turn(body: list) -> list[ast.AST]:
+    """Nodes of a loop turn or block, not descending into nested loops or functions."""
+    found: list[ast.AST] = []
+    stack: list[ast.AST] = list(body)
     while stack:
         node = stack.pop()
-        if isinstance(node, ast.If) and _abort_test(node.test, stops) and \
-                any(isinstance(s, (ast.Return, ast.Raise, ast.Break)) for s in node.body):
-            return True
+        found.append(node)
         if not isinstance(node, LOOPS + SCOPES):
             stack.extend(ast.iter_child_nodes(node))
-    return False
+    return found
 
 
 def _range_count(loop, numbers: dict[str, float]) -> int | None:
@@ -390,8 +394,8 @@ def _blocked(node, parents: dict, seconds: float | None, scope: FileScope) -> fl
     for child, parent in _enclosing(node, parents):
         if not isinstance(parent, LOOPS) or child not in parent.body:
             continue
-        if total is not None and total <= ABORT_POLL and _polls_abort(parent, scope.stops):
-            return 0.0
+        if total is not None and _polls_abort(parent, scope.stops):
+            return 0.0 if total < ABORT_POLL else total
         if isinstance(parent, ast.While):
             function = _function_of(parent, parents)
             numbers = {**scope.numbers, **_unpassed_defaults(function, scope.tree)} if function else scope.numbers

@@ -110,6 +110,22 @@ class TestHabits(AddonCase):
                 "for i in range(5):\n    m.waitForAbort(1)\nwhile True:\n    if m.waitForAbort(1):\n        break\n")
         self.assertEqual([r["line"] for r in self.rows(code(body), "py.abort")], [5])
 
+    def test_abort_checked_beside_another_test(self):
+        """An abort check joined to another test by or still leaves the loop."""
+        body = ("import time\nimport xbmc\nm = xbmc.Monitor()\ndef wait(limit, progress):\n    t0 = time.time()\n"
+                "    while time.time() - t0 < limit:\n        if progress.iscanceled() or m.abortRequested():\n"
+                "            return\n        m.waitForAbort(1)\n")
+        self.assertEqual(self.rows(code(body), "py.abort"), [])
+
+    def test_sleep_between_abort_checks(self):
+        """A loop checking abort each turn is graded by one turn's sleep; with no check it warns."""
+        body = ("import xbmc\nclass S:\n    def run(self):\n        while not self.stop:\n"
+                "            if self.stop or self.monitor.abortRequested():\n                return\n"
+                "            xbmc.sleep(1000)\n        while not self.monitor.abortRequested():\n"
+                "            xbmc.sleep(750)\n        while True:\n            xbmc.sleep(1000)\n")
+        self.assertEqual([(r["line"], r["severity"]) for r in self.rows(code(body), "py.sleep")],
+                         [(7, "hint"), (11, "warning")])
+
     def test_print_and_sys_path(self):
         """A print to stdout warns, or hints in a non-entry main block; sys.path changes warn."""
         body = ("import sys\nprint('x')\nprint('y', file=sys.stderr)\nsys.path.insert(0, 'lib')\n"
