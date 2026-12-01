@@ -86,6 +86,28 @@ class TestDeprecated(AddonCase):
         self.assertIn("used 3 times", rows[0]["message"])
 
 
+class TestBuiltinPrefix(AddonCase):
+    """Builtins written with the XBMC. prefix, in code and settings.xml actions."""
+
+    def test_in_code(self):
+        """An executebuiltin string and a context menu entry are errors; xbmc.python is not."""
+        body = ('xbmc.executebuiltin("XBMC.RunPlugin(plugin://x/)")\nmenu = [("Go", "xbmc.Container.Update(u)")]\n'
+                'xbmc.executebuiltin("RunPlugin(plugin://x/)")\nneeds = "xbmc.python"\n')
+        rows = self.rows(code(body), "api.builtin")
+        self.assertEqual([(r["line"], r["subject"]) for r in rows], [(6, "XBMC.RunPlugin"),
+                                                                     (7, "xbmc.Container.Update")])
+
+    def test_in_settings(self):
+        """An action attribute and an action setting's data are checked."""
+        files = {**clean_files(), "resources/settings.xml": (
+            '<?xml version="1.0"?>\n<settings version="1"><section id="script.test"><category id="general" '
+            'label="32000"><group id="1"><setting id="go" type="action" label="32000"><data>'
+            'XBMC.RunScript(script.test)</data></setting></group></category></section>\n'
+            '<setting type="action" label="32000" action="XBMC.RunScript(script.test)"/></settings>\n')}
+        self.assertEqual([r["subject"] for r in self.rows(files, "api.builtin")],
+                         ["XBMC.RunScript", "XBMC.RunScript"])
+
+
 class TestCalls(AddonCase):
     """Zero waits, inputstreamaddon, Notification builtins and JSON-RPC payloads."""
 

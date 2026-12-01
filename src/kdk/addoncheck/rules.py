@@ -143,9 +143,14 @@ RULES = {
     "py.strptime": (HINT, "datetime.strptime, which can raise TypeError after its first use in Kodi."),
     "py.vendored-module": (HINT, "Bundled code the Kodi repo ships as a module add-on."),
     "py.plaintext-key": (WARNING, "A key, secret, token or password written in plain text."),
+    "py.geo-spoof": (ERROR, "An X-Forwarded-For header the add-on sets."),
+    "py.eval": (WARNING, "A call to eval() or exec()."),
+    "py.platform-module": (WARNING, "An unguarded import of a module some systems lack, such as fcntl, grp or "
+                                    "msvcrt, when <platform> includes them."),
     "api.inputstreamaddon": (WARNING, "The inputstreamaddon property, which logs a deprecation on every play."),
     "api.notification-builtin": (HINT, "A Notification builtin where Dialog().notification() does the job."),
     "api.jsonrpc-schema": (ERROR, "A literal JSON-RPC call to a method or property the branch does not have."),
+    "api.builtin-prefix": (ERROR, "A builtin written with an XBMC. prefix, which Kodi 19 and later do not run."),
     "plugin.view-mode": (ERROR, "Container.SetViewMode in a plugin, even behind a setting."),
     "plugin.player-play": (WARNING, "xbmc.Player().play() in a plugin."),
     "plugin.listitem-offscreen": (HINT, "A ListItem a plugin builds without offscreen=True; one row for all of "

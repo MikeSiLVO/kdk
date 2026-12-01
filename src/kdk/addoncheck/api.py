@@ -6,11 +6,18 @@ import ast
 import functools
 import json
 import os
+import re
+import xml.etree.ElementTree as StdET
 
+from lxml import etree as ET
+
+from ..libs.addon.addon import Addon
 from .names import Names
 from .releases import display, lower
 from .rules import HINT, WARNING, finding
-from .submission import Submission
+from .submission import PARSER, Submission
+
+PREFIXED = re.compile(r"^\s*xbmc\.([a-z][\w.]*)", re.IGNORECASE)
 
 # names that raise on every branch the add-on checks cover, with what replaced them
 REMOVED = {
@@ -70,9 +77,47 @@ def _jsonrpc() -> dict:
         return json.load(f)["methods"]
 
 
-def check(sub: Submission) -> list[dict]:
-    """Issue rows for the Kodi API use in the add-on's own Python."""
+@functools.lru_cache(maxsize=1)
+def _builtins() -> frozenset[str]:
+    """Lowercased names of the builtins Kodi registers, from the newest release's bundled list."""
+    path = os.path.join(os.path.dirname(__file__), "..", "data", Addon.newest_release(), "data.xml")
+    root = StdET.parse(path).getroot()
+    return frozenset((item.findtext("code") or "").split("(", 1)[0].strip().lower()
+                     for item in root.iterfind("builtins/item"))
+
+
+def _prefix_row(sub: Submission, rel: str, line: int, text: str) -> list[dict]:
+    """The row for a builtin string written with the XBMC. prefix; none for any other text."""
+    found = PREFIXED.match(text)
+    if not found or found.group(1).lower() not in _builtins():
+        return []
+    written = found.group(0).strip()
+    return [finding("api.builtin-prefix", sub.abs(rel), line, written,
+                    f"{written} is an unknown builtin from Kodi 19 on, so nothing runs; drop the XBMC. prefix "
+                    f"and write {found.group(1)}")]
+
+
+def _settings_prefix_rows(sub: Submission) -> list[dict]:
+    """Builtins in settings.xml actions written with the XBMC. prefix."""
+    rel = "resources/settings.xml"
+    if rel not in sub.files:
+        return []
+    try:
+        root = ET.parse(sub.abs(rel), PARSER).getroot()
+    except (OSError, ET.XMLSyntaxError):
+        return []
     rows = []
+    for node in root.iter():
+        if node.get("action"):
+            rows += _prefix_row(sub, rel, node.sourceline or 0, node.get("action") or "")
+        if node.tag == "data" and node.getparent() is not None and node.getparent().get("type") == "action":
+            rows += _prefix_row(sub, rel, node.sourceline or 0, node.text or "")
+    return rows
+
+
+def check(sub: Submission) -> list[dict]:
+    """Issue rows for the Kodi API use in the add-on's own Python and its settings actions."""
+    rows = _settings_prefix_rows(sub)
     for rel, tree in sub.own_code().items():
         names = Names(tree)
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
@@ -80,6 +125,8 @@ def check(sub: Submission) -> list[dict]:
         for node in ast.walk(tree):
             if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load):
                 rows += _name_rows(sub, rel, node, names.qualify(node), parents, reported)
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                rows += _prefix_row(sub, rel, node.lineno, node.value)
             elif isinstance(node, ast.Call):
                 rows += _call_rows(sub, rel, node, names.call(node), names)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):

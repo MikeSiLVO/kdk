@@ -29,6 +29,15 @@ NEWER_BUILTINS = {"aiter": "3.10", "anext": "3.10", "ExceptionGroup": "3.11"}
 GUARD_ERRORS = {"ImportError", "ModuleNotFoundError", "AttributeError", "NameError", "Exception", "BaseException"}
 IMPORT_ERRORS = {"ImportError", "ModuleNotFoundError", "Exception", "BaseException"}
 KODI_MODULES = {"xbmc", "xbmcaddon", "xbmcgui", "xbmcplugin", "xbmcvfs", "xbmcdrm"}
+# systems a module exists on; Kodi's own Python builds leave the linux ones out
+PLATFORM_MODULES = {"fcntl": "posix", "termios": "posix", "pwd": "posix", "resource": "posix", "tty": "posix",
+                    "pty": "posix", "msvcrt": "windows", "winreg": "windows", "winsound": "windows",
+                    "_winapi": "windows", "grp": "linux", "syslog": "linux", "readline": "linux",
+                    "curses": "linux"}
+PLATFORM_LACKS = {"posix": ("is missing on Windows", "leave Windows out of <platform>"),
+                  "windows": ("exists only on Windows", "set <platform> to windows"),
+                  "linux": ("is missing from Kodi's Python on Windows, Android and Apple systems",
+                            "set <platform> to linux")}
 
 REQUESTS = {f"requests.{m}" for m in ("get", "post", "put", "patch", "delete", "head", "request")} | \
            {f"requests.Session.{m}" for m in ("get", "post", "put", "patch", "delete", "head", "request")}
@@ -106,6 +115,9 @@ def _file_rows(sub: Submission, rel: str, tree: ast.Module, stops: set[str]) -> 
                 version = NEWER_MODULES.get(module) or NEWER_MODULES.get(module.split(".")[0])
                 if version and not _guarded(node, parents):
                     rows += _newer(sub, rel, node, module, version)
+                top = module.split(".")[0]
+                if top in PLATFORM_MODULES and not _guarded(node, parents) and not _platform_test(node, parents):
+                    rows += _platform_rows(sub, rel, node, top)
         elif isinstance(node, (ast.Attribute, ast.Name)) and isinstance(node.ctx, ast.Load):
             rows += _name_rows(sub, rel, node, names, parents, bound)
         elif isinstance(node, ast.AugAssign) and names.qualify(node.target) == "sys.path":
@@ -160,6 +172,38 @@ def _guarded(node, parents: dict) -> bool:
             return True
         child, parent = parent, parents.get(parent)
     return False
+
+
+def _platform_test(node, parents: dict) -> bool:
+    """True under an if that tests the platform or os.name."""
+    parent = parents.get(node)
+    while parent is not None:
+        if isinstance(parent, (ast.If, ast.IfExp)):
+            test = ast.unparse(parent.test).lower()
+            if "platform" in test or "os.name" in test:
+                return True
+        parent = parents.get(parent)
+    return False
+
+
+def _platform_rows(sub: Submission, rel: str, node, module: str) -> list[dict]:
+    """The row for a module some systems lack when <platform> lets them install the add-on."""
+    meta = sub.metadata
+    platforms = (meta.findtext("platform") or "").split() if meta is not None else []
+    kind = PLATFORM_MODULES[module]
+    if platforms and "all" not in platforms and all(_has_module(p, kind) for p in platforms):
+        return []
+    lacks, fix = PLATFORM_LACKS[kind]
+    return [finding("py.platform-module", sub.abs(rel), node.lineno, module,
+                    f"{module} {lacks}, and <platform> lets those systems install the add-on, so the import "
+                    f"fails there; guard the import or {fix}")]
+
+
+def _has_module(platform: str, kind: str) -> bool:
+    """True when Kodi's Python on a <platform> token's systems has a module of that kind."""
+    if kind == "linux":
+        return platform.startswith("linux") or platform == "freebsd"
+    return (platform == "windx" or platform.startswith("windows")) == (kind == "windows")
 
 
 def _floor_rows(sub: Submission, rel: str, line: int, rule: str, subject: str, needed: tuple[int, int],
@@ -442,7 +486,7 @@ def _outside_kodi(sub: Submission, rel: str, node, parents: dict, flags: set[str
 
 def _call_rows(sub: Submission, rel: str, node: ast.Call, names: Names, parents: dict, bound: set,
                flags: set[str]) -> list[dict]:
-    """Rows for one call: newer features, prints, sys.path, own ids, timeouts, strptime."""
+    """Rows for a call: newer features, print, sys.path, own ids, timeouts, strptime, eval, exec."""
     called = names.call(node)
     path, line, rows = sub.abs(rel), node.lineno, []
     keywords = {k.arg for k in node.keywords}
@@ -486,11 +530,15 @@ def _call_rows(sub: Submission, rel: str, node: ast.Call, names: Names, parents:
         rows.append(finding("py.strptime", path, line, "strptime",
                             "datetime.strptime can raise TypeError after its first use in a Kodi session; use "
                             "datetime(*time.strptime(text, format)[:6]) or fromisoformat", HINT))
+    if isinstance(node.func, ast.Name) and node.func.id in ("eval", "exec") and node.func.id not in bound:
+        rows.append(finding("py.eval", path, line, node.func.id,
+                            f"{node.func.id}() runs any text it is given as Python; parse the data instead, such "
+                            f"as with json.loads or ast.literal_eval"))
     return rows
 
 
 def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict) -> list[dict]:
-    """Absolute paths and Kodi's databases named in a string literal."""
+    """Absolute paths, Kodi's databases and a set X-Forwarded-For header in a string literal."""
     text, path, line, rows = str(node.value), sub.abs(rel), node.lineno, []
     parent = parents.get(node)
     compared = isinstance(parent, ast.Compare) or (
@@ -505,6 +553,12 @@ def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict) -
         rows.append(finding("py.kodi-files", path, line, database.group(0),
                             f"{database.group(0)} is Kodi's database; reading it directly breaks on MySQL setups "
                             f"and schema changes, JSON-RPC does not", HINT))
+    read = (isinstance(parent, ast.Subscript) and isinstance(parent.ctx, ast.Load)) or (
+        isinstance(parent, ast.Call) and isinstance(parent.func, ast.Attribute) and parent.func.attr in ("get", "pop"))
+    if text.strip().lower() == "x-forwarded-for" and not compared and not read:
+        rows.append(finding("py.geo-spoof", path, line, text.strip(),
+                            "An X-Forwarded-For header makes the request claim another address to get around "
+                            "geo-blocking, which the Kodi repo does not accept"))
     return rows
 
 

@@ -2,7 +2,7 @@
 
 import unittest
 
-from addons import AddonCase, addon_xml, clean_files
+from addons import METADATA, AddonCase, addon_xml, clean_files
 
 
 def code(body: str) -> dict:
@@ -180,6 +180,39 @@ class TestHabits(AddonCase):
         body = ("import requests\nfrom datetime import datetime\nrequests.get('u')\nrequests.get('u', timeout=5)\n"
                 "s = requests.Session()\ns.post('u')\nd = datetime.strptime('2020', '%Y')\n")
         self.assertEqual(self.rules(code(body), "py."), ["py.requests-timeout", "py.requests-timeout", "py.strptime"])
+
+
+class TestRiskyCode(AddonCase):
+    """Calls to eval and exec, a set X-Forwarded-For header, and modules some systems lack."""
+
+    def test_eval_and_exec(self):
+        """Calls to the builtins warn; a function of the same name defined in the file does not."""
+        self.assertEqual(self.rules(code("x = eval('1')\nexec('y = 2')\n"), "py.eval"), ["py.eval", "py.eval"])
+        self.assertEqual(self.rules(code("def eval(text):\n    return text\nx = eval('1')\n"), "py.eval"), [])
+
+    def test_geo_spoof(self):
+        """Setting the header is an error; reading it is not."""
+        body = ("headers = {'X-Forwarded-For': '1.2.3.4'}\nheaders['x-forwarded-for'] = '5.6.7.8'\n"
+                "def ip(response):\n    return response.headers.get('X-Forwarded-For')\n")
+        self.assertEqual([r["line"] for r in self.rows(code(body), "py.geo-spoof")], [1, 2])
+
+    def test_platform_modules(self):
+        """Unguarded fcntl warns unless <platform> leaves Windows out; msvcrt warns off Windows."""
+        self.assertEqual(self.rules(code("import fcntl\n"), "py.platform"), ["py.platform-module"])
+        guarded = ("import sys\nif sys.platform != 'win32':\n    import termios\n"
+                   "try:\n    import fcntl\nexcept ImportError:\n    fcntl = None\n")
+        self.assertEqual(self.rules(code(guarded), "py.platform"), [])
+        linux = {**code("import fcntl\nimport msvcrt\nimport grp\n"),
+                 "addon.xml": addon_xml(metadata=METADATA + "\n    <platform>linux android</platform>")}
+        self.assertEqual([r["subject"] for r in self.rows(linux, "py.platform")], ["msvcrt", "grp"])
+
+    def test_linux_only_modules(self):
+        """Importing grp passes only when <platform> is Linux; winreg passes on Windows alone."""
+        files = {**code("import grp\nimport winreg\n"),
+                 "addon.xml": addon_xml(metadata=METADATA + "\n    <platform>linux-x86_64</platform>")}
+        self.assertEqual([r["subject"] for r in self.rows(files, "py.platform")], ["winreg"])
+        files["addon.xml"] = addon_xml(metadata=METADATA + "\n    <platform>windx windows-x86_64</platform>")
+        self.assertEqual([r["subject"] for r in self.rows(files, "py.platform")], ["grp"])
 
 
 class TestCodeScope(AddonCase):
