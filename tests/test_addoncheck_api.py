@@ -120,6 +120,13 @@ class TestBuiltinPrefix(AddonCase):
                 "queue: 'xbmc.PlayList' = play()\n")
         self.assertEqual(self.rows(code(body), "api.builtin"), [])
 
+    def test_install_addon(self):
+        """An InstallAddon builtin warns, written plainly or in an f-string."""
+        body = ('xbmc.executebuiltin("InstallAddon(script.module.x)")\naddon = "y"\n'
+                'xbmc.executebuiltin(f"InstallAddon({addon})")\n')
+        self.assertEqual([(r["line"], r["severity"]) for r in self.rows(code(body), "api.install")],
+                         [(6, "warning"), (8, "warning")])
+
     def test_in_settings(self):
         """An action attribute and an action setting's data are checked."""
         files = {**clean_files(), "resources/settings.xml": (

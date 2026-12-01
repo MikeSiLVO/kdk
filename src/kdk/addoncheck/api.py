@@ -18,6 +18,7 @@ from .rules import HINT, WARNING, finding
 from .submission import PARSER, Submission
 
 PREFIXED = re.compile(r"^\s*xbmc\.([a-z][\w.]*)", re.IGNORECASE)
+INSTALL = re.compile(r"^\s*(?:xbmc\.)?installaddon\(", re.IGNORECASE)
 
 # names that raise on every branch the add-on checks cover, with what replaced them
 REMOVED = {
@@ -140,6 +141,11 @@ def check(sub: Submission) -> list[dict]:
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 if id(node) not in annotations:
                     rows += _prefix_row(sub, rel, node.lineno, node.value)
+                if id(node) not in annotations and INSTALL.match(node.value):
+                    rows.append(finding("api.install-addon", sub.abs(rel), node.lineno, "InstallAddon",
+                                        "InstallAddon installs another add-on, which the Kodi repo does not allow "
+                                        "add-ons to do; asking the user first and installing only an add-on from "
+                                        "the official repo has been accepted"))
             elif isinstance(node, ast.Call):
                 rows += _call_rows(sub, rel, node, names.call(node), names)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
