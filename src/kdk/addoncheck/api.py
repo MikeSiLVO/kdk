@@ -115,6 +115,17 @@ def _settings_prefix_rows(sub: Submission) -> list[dict]:
     return rows
 
 
+def _annotation_strings(tree: ast.Module) -> set[int]:
+    """Ids of the strings in type annotations, which never run as builtins."""
+    found = set()
+    for node in ast.walk(tree):
+        note = node.annotation if isinstance(node, (ast.arg, ast.AnnAssign)) else \
+            node.returns if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
+        if note is not None:
+            found |= {id(n) for n in ast.walk(note) if isinstance(n, ast.Constant)}
+    return found
+
+
 def check(sub: Submission) -> list[dict]:
     """Issue rows for the Kodi API use in the add-on's own Python and its settings actions."""
     rows = _settings_prefix_rows(sub)
@@ -122,11 +133,13 @@ def check(sub: Submission) -> list[dict]:
         names = file_names(sub, rel)
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         reported = set()
+        annotations = _annotation_strings(tree)
         for node in ast.walk(tree):
             if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load):
                 rows += _name_rows(sub, rel, node, names.qualify(node), parents, reported)
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                rows += _prefix_row(sub, rel, node.lineno, node.value)
+                if id(node) not in annotations:
+                    rows += _prefix_row(sub, rel, node.lineno, node.value)
             elif isinstance(node, ast.Call):
                 rows += _call_rows(sub, rel, node, names.call(node), names)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):

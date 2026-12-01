@@ -114,6 +114,12 @@ class TestBuiltinPrefix(AddonCase):
         self.assertEqual([(r["line"], r["subject"]) for r in rows], [(6, "XBMC.RunPlugin"),
                                                                      (7, "xbmc.Container.Update")])
 
+    def test_type_annotations(self):
+        """A class named in a string annotation is no builtin."""
+        body = ("def play(item: 'xbmc.PlayList' = None) -> 'xbmc.PlayList':\n    return item\n"
+                "queue: 'xbmc.PlayList' = play()\n")
+        self.assertEqual(self.rows(code(body), "api.builtin"), [])
+
     def test_in_settings(self):
         """An action attribute and an action setting's data are checked."""
         files = {**clean_files(), "resources/settings.xml": (
