@@ -7,7 +7,6 @@ from collections import Counter
 from kdk import __version__ as KDK_VERSION
 
 from ..output.payload import FORMAT_VERSION, _rows
-from . import __version__
 from .rules import ADDON_CHECKER, ERROR, HINT, PREFIXES, RULES, WARNING
 
 
@@ -23,7 +22,6 @@ def render_json(result: dict, issues: dict) -> dict:
     return {
         "format_version": FORMAT_VERSION,
         "kdk_version": KDK_VERSION,
-        "addoncheck_version": __version__,
         "domain": "addon",
         "kodi_release": result.get("kodi_release"),
         "notices": result.get("notices") or [],
@@ -52,5 +50,4 @@ def rule_rows() -> list[dict]:
 
 def render_rules() -> dict:
     """Payload listing the add-on rules alone."""
-    return {"format_version": FORMAT_VERSION, "kdk_version": KDK_VERSION, "addoncheck_version": __version__,
-            "addon_rules": rule_rows()}
+    return {"format_version": FORMAT_VERSION, "kdk_version": KDK_VERSION, "addon_rules": rule_rows()}

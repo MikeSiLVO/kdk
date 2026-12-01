@@ -9,7 +9,6 @@ import unittest
 from pathlib import Path
 
 from addons import METADATA, AddonCase, addon_xml, clean_files
-from kdk.addoncheck import __version__
 from kdk.addoncheck.report import render_json
 from kdk.addoncheck.rules import ADDON_CHECKER, PREFIXES, RULES
 from kdk.output.compare import compare, mismatch
@@ -64,12 +63,12 @@ class TestReport(AddonCase):
         return render_json(result, result["issues"])
 
     def test_payload_shape(self):
-        """Add-on metadata, versions, totals and relative paths."""
+        """Add-on metadata, Kodi release, totals and relative paths; no add-on check version."""
         payload = self.payload({**clean_files(), "resources/bad.json": "{"})
         for key, value in (("domain", "addon"), ("addon_id", "script.test"), ("addon_version", "1.0.0"),
-                           ("provider_name", "Someone"), ("addoncheck_version", __version__),
-                           ("kodi_release", "omega"), ("errors", 1), ("hints", 1)):
+                           ("provider_name", "Someone"), ("kodi_release", "omega"), ("errors", 1), ("hints", 1)):
             self.assertEqual(payload[key], value, key)
+        self.assertNotIn("addoncheck_version", payload)
         self.assertEqual(payload["categories"]["Files"][0]["file"], "resources/bad.json")
         self.assertEqual(payload["bundled"], [])
         self.assertIs(payload["partial"], False)
@@ -102,7 +101,7 @@ class TestReport(AddonCase):
     def test_compare_refuses_a_skin_run(self):
         """An add-on run and a skin run cannot be compared."""
         head = self.payload(clean_files())
-        skin = {k: v for k, v in head.items() if k not in ("domain", "addoncheck_version")}
+        skin = {k: v for k, v in head.items() if k != "domain"}
         self.assertIn("kinds of run", mismatch(skin, head) or "")
 
     def tmp_reset(self):

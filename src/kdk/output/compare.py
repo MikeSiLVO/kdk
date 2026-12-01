@@ -10,7 +10,7 @@ from .payload import FORMAT_VERSION
 
 STATUSES = ("new", "muted", "fixed")
 
-ADDON_KEYS = ("domain", "addoncheck_version", "addon_name", "addon_id", "addon_version", "provider_name")
+ADDON_KEYS = ("domain", "addon_name", "addon_id", "addon_version", "provider_name")
 
 # caps the quadratic nearest-line pairing of one finding's rows
 _PAIRING_LIMIT = 250_000
@@ -22,8 +22,7 @@ _LANGUAGE_FILE = re.compile(r"(^|/)resource\.language\.[^/]+/")
 def mismatch(base, head):
     """Why two runs cannot be compared, or None when kind, versions and Kodi release match."""
     for key, what in (("domain", "kinds of run"), ("format_version", "format versions"),
-                      ("kdk_version", "kdk versions"), ("addoncheck_version", "add-on check versions"),
-                      ("kodi_release", "Kodi releases")):
+                      ("kdk_version", "kdk versions"), ("kodi_release", "Kodi releases")):
         if base.get(key) != head.get(key):
             return f"base and head have different {what}: {base.get(key)} and {head.get(key)}"
     return None
