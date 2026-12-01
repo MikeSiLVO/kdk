@@ -161,6 +161,13 @@ class TestHabits(AddonCase):
                 "    return open('/media/usb/file.txt')\n")
         self.assertEqual([r["subject"] for r in self.rows(code(body), "py.absolute")], ["/media/usb/file.txt"])
 
+    def test_analytics(self):
+        """An analytics endpoint in a string is an error; an ordinary API host is not."""
+        body = ("URL = 'https://www.google-analytics.com/collect'\nMP = 'https://api.mixpanel.com/track'\n"
+                "API = 'https://api.example.com/collect?id=1'\n")
+        self.assertEqual([(r["line"], r["severity"]) for r in self.rows(code(body), "py.analytics")],
+                         [(1, "error"), (2, "error")])
+
     def test_own_id_in_a_module(self):
         """A module add-on naming its own id gets no row, since Addon() there is the importer."""
         xml = addon_xml("script.module.foo").replace(

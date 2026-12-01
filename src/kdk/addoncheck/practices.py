@@ -46,6 +46,9 @@ WEB_CALLS = REQUESTS | {"urllib.request.urlopen", "urllib.request.Request"}
 
 ABSOLUTE = re.compile(r"^(/home/|/storage/|/sdcard/|/mnt/|/media/|/Users/|/var/lib/kodi|/root/|[A-Za-z]:\\)")
 QUERY = re.compile(r"\?[^/?]*=")
+ANALYTICS = re.compile(r"(?:ssl\.)?google-analytics\.com|analytics\.google\.com|googletagmanager\.com|/mp/collect\b|"
+                       r"/collect\?\S*\btid=UA-|matomo\.php|piwik\.php|plausible\.io/api/event|api\.mixpanel\.com|"
+                       r"api\.segment\.io|api\.amplitude\.com", re.IGNORECASE)
 
 KEY_NAMES = ("api_key", "apikey", "api-key", "client_secret", "secret", "token", "password")
 KEY_VALUE = re.compile(r"^[A-Za-z0-9_-]{16,}$")
@@ -567,7 +570,7 @@ def _eval_row(sub: Submission, rel: str, node: ast.Call, name: str) -> dict:
 
 
 def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict, names: Names) -> list[dict]:
-    """Absolute paths, untraced database names and a set X-Forwarded-For header in a string."""
+    """Absolute paths, untraced databases, analytics and set X-Forwarded-For headers in a string."""
     text, path, line, rows = str(node.value), sub.abs(rel), node.lineno, []
     parent = parents.get(node)
     compared = isinstance(parent, ast.Compare) or (
@@ -582,6 +585,11 @@ def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict, n
         rows.append(finding("py.kodi-files", path, line, database.group(0),
                             f"{database.group(0)} is Kodi's database; the Kodi repo does not allow opening it, as "
                             f"that breaks with MySQL and schema changes, so any read goes through JSON-RPC", HINT))
+    analytics = ANALYTICS.search(text)
+    if analytics:
+        rows.append(finding("py.analytics", path, line, analytics.group(0),
+                            f"{analytics.group(0)} is an analytics endpoint; the Kodi repo does not allow add-ons "
+                            f"to send analytics, which a server can count from the request's user agent instead"))
     read = (isinstance(parent, ast.Subscript) and isinstance(parent.ctx, ast.Load)) or (
         isinstance(parent, ast.Call) and isinstance(parent.func, ast.Attribute) and parent.func.attr in ("get", "pop"))
     if text.strip().lower() == "x-forwarded-for" and not compared and not read:

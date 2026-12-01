@@ -153,6 +153,7 @@ RULES = {
     "py.vendored-module": (HINT, "Bundled code the Kodi repo ships as a module add-on."),
     "py.plaintext-key": (WARNING, "A key, secret, token or password written in plain text."),
     "py.geo-spoof": (ERROR, "An X-Forwarded-For header the add-on sets."),
+    "py.analytics": (ERROR, "An analytics endpoint in the add-on's own code."),
     "py.eval": (WARNING, "A call to eval() or exec(); an error when a plugin URL parameter reaches it, a hint when "
                          "only the add-on's own text does."),
     "py.platform-module": (WARNING, "An unguarded import of a module some systems lack, such as fcntl, grp or "
