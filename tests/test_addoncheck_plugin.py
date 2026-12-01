@@ -51,12 +51,79 @@ class TestPluginCode(AddonCase):
 
     def test_listitems_one_row_with_count(self):
         """ListItems lacking offscreen give one counted hint at the first; True or a name pass."""
-        body = ('a = xbmcgui.ListItem("a")\nb = xbmcgui.ListItem("b", offscreen=False)\n'
+        body = ('import xbmcplugin\na = xbmcgui.ListItem("a")\nb = xbmcgui.ListItem("b", offscreen=False)\n'
                 'c = xbmcgui.ListItem("c", offscreen=True)\nd = xbmcgui.ListItem("d", "", "", True)\n'
-                'flag = True\ne = xbmcgui.ListItem("e", offscreen=flag)\n')
+                'flag = True\ne = xbmcgui.ListItem("e", offscreen=flag)\n'
+                'for x in (a, b, c, d, e):\n    pass\na.setLabel2("1")\nb.setLabel2("1")\nc.setLabel2("1")\n'
+                'd.setLabel2("1")\ne.setLabel2("1")\nxbmcplugin.addDirectoryItems(1, [("u", i, False) for i in '
+                '(a, b, c, d, e)])\n')
         rows = self.rows(plugin_files(body), "plugin.", folder=PLUGIN)
-        self.assertEqual([(r["rule"], r["line"]) for r in rows], [("plugin.listitem-offscreen", 3)])
+        self.assertEqual([(r["rule"], r["line"]) for r in rows], [("plugin.listitem-offscreen", 4)])
         self.assertIn("2 ListItem calls lack it", rows[0]["message"])
+
+    def test_listitems_set_on_and_listed(self):
+        """Only an item with a setter that reaches a listing counts, a helper's returned one too."""
+        bare = 'import xbmcplugin\nxbmcplugin.setResolvedUrl(1, False, xbmcgui.ListItem())\n'
+        control = 'li = xbmcgui.ListItem("x")\nli.setLabel2("y")\ncontrol = None\ncontrol.addItem(li)\n'
+        self.assertEqual(self.rules_of(plugin_files(bare + control)), [])
+        helper = ('import xbmcplugin\ndef make(label):\n    li = xbmcgui.ListItem(label)\n    tag = li.getVideoInfoTag()\n'
+                  '    tag.setTitle(label)\n    return li\nxbmcplugin.addDirectoryItem(1, "u", make("a"))\n')
+        rows = self.rows(plugin_files(helper), "plugin.", folder=PLUGIN)
+        self.assertEqual([(r["rule"], r["line"]) for r in rows], [("plugin.listitem-offscreen", 5)])
+
+    def test_listitems_through_closures_and_tuples(self):
+        """Items listed by a nested function or a wrapper method, or returned in a tuple, count."""
+        closure = ('import xbmcplugin\ndef root():\n    items = []\n    def add():\n        li = xbmcgui.ListItem("a")\n'
+                   '        li.setIsFolder(True)\n        items.append(("u", li, True))\n    add()\n'
+                   '    xbmcplugin.addDirectoryItems(1, items)\n')
+        self.assertEqual([r["line"] for r in self.rows(plugin_files(closure), "plugin.", folder=PLUGIN)], [7])
+        helper = ('import xbmcplugin\ndef make(x):\n    li = xbmcgui.ListItem(x)\n    li.setArt({})\n'
+                  '    return "u", li, False\nurl, item, folder = make("a")\n'
+                  'xbmcplugin.addDirectoryItem(1, url, item, folder)\n')
+        self.assertEqual([r["line"] for r in self.rows(plugin_files(helper), "plugin.", folder=PLUGIN)], [5])
+        wrapper = ('import xbmcplugin\nclass Plugin:\n    def add_item(self, url, listitem):\n'
+                   '        xbmcplugin.addDirectoryItem(1, url, listitem)\n    def show(self):\n'
+                   '        li = xbmcgui.ListItem("a")\n        li.setArt({})\n        self.add_item(url="u", listitem=li)\n')
+        self.assertEqual([r["line"] for r in self.rows(plugin_files(wrapper), "plugin.", folder=PLUGIN)], [8])
+
+    def test_listitems_yielded_or_resolved_elsewhere(self):
+        """A yielded (url, item, folder) tuple counts, and so does an item another file resolves."""
+        menu = 'def menu():\n    li = xbmcgui.ListItem("a")\n    li.setArt({})\n    yield "u", li, True\n'
+        self.assertEqual([r["line"] for r in self.rows(plugin_files(menu), "plugin.", folder=PLUGIN)], [4])
+        files = plugin_files("import xbmcplugin\nfrom resources.lib import build\n"
+                             "xbmcplugin.setResolvedUrl(1, True, build.item('u'))\n")
+        files["resources/lib/build.py"] = ("import xbmcgui\ndef item(path):\n    li = xbmcgui.ListItem(path=path)\n"
+                                           "    li.setMimeType('x')\n    return li\n")
+        rows = self.rows(files, "plugin.", folder=PLUGIN)
+        self.assertEqual([(r["file"].rsplit("/", 1)[-1], r["line"]) for r in rows], [("build.py", 3)])
+
+    def test_listitems_in_a_window_class(self):
+        """An item built in a WindowXMLDialog subclass, even through a base class, never counts."""
+        body = ('class Base(xbmcgui.WindowXMLDialog):\n    pass\nclass Picker(Base):\n    def onInit(self):\n'
+                '        li = xbmcgui.ListItem("x")\n        li.setLabel2("y")\n'
+                '        xbmcgui.Dialog().select("t", [li])\n')
+        self.assertEqual(self.rules_of(plugin_files(body)), [])
+
+    def test_player_play_without_a_handle(self):
+        """Player().play() in the branch a handle test sends away from setResolvedUrl passes."""
+        body = ('import sys\nimport xbmcplugin\nhandle = int(sys.argv[1])\nitem = xbmcgui.ListItem(path="u")\n'
+                'if handle >= 0:\n    xbmcplugin.setResolvedUrl(handle, True, item)\n'
+                'else:\n    xbmc.Player().play("u", item)\n')
+        self.assertEqual(self.rules_of(plugin_files(body)), [])
+
+    def test_player_play_in_service_code(self):
+        """A play only the service entry reaches passes; one the plugin entry imports warns."""
+        files = plugin_files()
+        files["addon.xml"] = files["addon.xml"].replace(
+            '<extension point="xbmc.addon.metadata">',
+            '<extension point="xbmc.service" library="service.py"/>\n<extension point="xbmc.addon.metadata">')
+        files["service.py"] = "from resources.lib import remote\n"
+        files["resources/lib/remote.py"] = HEADER + 'xbmc.Player().play("u")\n'
+        files["resources/lib/shared.py"] = HEADER + 'xbmc.Player().play("u")\n'
+        files["default.py"] = "from resources.lib import shared\n"
+        rows = self.rows(files, "plugin.", folder=PLUGIN)
+        self.assertEqual([(r["rule"], r["file"].rsplit("/", 1)[-1]) for r in rows],
+                         [("plugin.player-play", "shared.py")])
 
 
 class TestReuseInvoker(AddonCase):
