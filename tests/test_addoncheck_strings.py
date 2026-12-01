@@ -84,6 +84,12 @@ class TestLookups(AddonCase):
         files = {**files, "resources/lib/main.py": "import xbmcaddon\nn = 1\nxbmcaddon.Addon().getLocalizedString(n)\n"}
         self.assertEqual(self.rules(files, "strings.unused"), [])
 
+    def test_ids_in_a_table(self):
+        """An id held in a dict counts as used without a missing row; another id stays unused."""
+        files = {**clean_files(), EN_GB: defined(32000, 32001, 32002),
+                 "resources/lib/main.py": "STRINGS = {'play': 32001, 'stop': 32005}\nTIMEOUT = 30000\n"}
+        self.assertEqual([r["subject"] for r in self.rows(files, "strings.")], ["32002"])
+
     def test_no_po_with_ids_and_no_settings(self):
         """Reading string ids with no strings.po at all is a hint even without settings."""
         files = code("x = xbmcaddon.Addon().getLocalizedString(32000)\n")
@@ -108,6 +114,12 @@ class TestHardcoded(AddonCase):
                  "resources/lib/main.py": "from .common import *\ndialog = xbmcgui.Dialog()\n"
                                           "ok = dialog.ok('Error Fetching Stream', 'x')\n"}
         self.assertEqual([r["subject"] for r in self.rows(files, "strings.hardcoded")], ["Error Fetching Stream"])
+
+    def test_fstring_fields_shown(self):
+        """An f-string's fields show as {...} in the row."""
+        body = 'key = "a"\nn = 2\nxbmcgui.ListItem(f"{key.capitalize()} ({n} found)")\n'
+        self.assertEqual([r["subject"] for r in self.rows(code(body), "strings.hardcoded")],
+                         ["{...} ({...} found)"])
 
     def test_product_names(self):
         """The provider and a whole word of the add-on name pass as headings; other text warns."""

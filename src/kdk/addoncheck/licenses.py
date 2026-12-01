@@ -36,8 +36,9 @@ FINGERPRINTS = (
     ("CC0-1.0", ("cc0 1.0 universal",)),
 )
 
-GNU_PLACEHOLDERS = ("<one line to give the program's name and a brief idea of what it does.>", "<name of author>",
-                    "<year>", "Foobar is free software")
+GNU_PLACEHOLDERS = re.compile(r"<one line to give the program's name and a brief idea of what it does\.>|"
+                              r"<name of author>|Foobar is free software|copyright\W{0,6}(?:\(c\)\W*)?<year>",
+                              re.IGNORECASE)
 
 _TOKEN = re.compile(r"\s*(\(|\)|[A-Za-z0-9.\-:]+\+?)")
 
@@ -193,7 +194,7 @@ def _placeholder_rows(sub: Submission) -> list[dict]:
         name = rel.rpartition("/")[2]
         if rel.endswith(".py") and not sub.bundled(rel):
             for line, text in _commentary(sub.abs(rel)):
-                if any(p in text for p in GNU_PLACEHOLDERS):
+                if GNU_PLACEHOLDERS.search(text):
                     rows.append(finding("license.placeholder", sub.abs(rel), line, rel,
                                         "The GNU license notice still has its placeholders; fill in the program "
                                         "name, year and author"))
@@ -204,7 +205,7 @@ def _placeholder_rows(sub: Submission) -> list[dict]:
                     text = f.read()
             except OSError:
                 continue
-            if "TERMS AND CONDITIONS" not in text and any(p in text for p in GNU_PLACEHOLDERS):
+            if "TERMS AND CONDITIONS" not in text and GNU_PLACEHOLDERS.search(text):
                 rows.append(finding("license.placeholder", sub.abs(rel), 0, rel,
                                     f"{rel} has the GNU notice's placeholders; fill in the program name, year and "
                                     f"author"))

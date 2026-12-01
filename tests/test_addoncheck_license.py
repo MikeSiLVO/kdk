@@ -74,6 +74,13 @@ class TestLicenseRules(AddonCase):
         files = {**clean_files(), "resources/lib/main.py": "# Copyright (C) <year>  <name of author>\n"}
         self.assertEqual(self.rules(files, "license.placeholder"), ["license.placeholder"])
 
+    def test_year_only_in_a_copyright_line(self):
+        """A <year> in a copyright line counts; one naming an XML tag does not."""
+        files = {**clean_files(), "resources/lib/main.py": "# Copyright (c) <year> Jane Doe\n"}
+        self.assertEqual(self.rules(files, "license.placeholder"), ["license.placeholder"])
+        files["resources/lib/main.py"] = "# <year> rather than <releasedate>: Kodi falls back to it\n"
+        self.assertEqual(self.rules(files, "license.placeholder"), [])
+
     def test_full_gpl_text_keeps_its_appendix(self):
         """The full GPL carries the placeholders in its appendix and is not flagged."""
         files = {**clean_files(), "LICENSE.txt": GPL_TEXT + "TERMS AND CONDITIONS\n<name of author>\n"}

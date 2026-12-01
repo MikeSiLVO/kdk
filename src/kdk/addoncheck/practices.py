@@ -41,8 +41,10 @@ PLATFORM_LACKS = {"posix": ("is missing on Windows", "leave Windows out of <plat
 
 REQUESTS = {f"requests.{m}" for m in ("get", "post", "put", "patch", "delete", "head", "request")} | \
            {f"requests.Session.{m}" for m in ("get", "post", "put", "patch", "delete", "head", "request")}
+WEB_CALLS = REQUESTS | {"urllib.request.urlopen", "urllib.request.Request"}
 
 ABSOLUTE = re.compile(r"^(/home/|/storage/|/sdcard/|/mnt/|/media/|/Users/|/var/lib/kodi|/root/|[A-Za-z]:\\)")
+QUERY = re.compile(r"\?[^/?]*=")
 KODI_FILES = re.compile(r"special://(?:userdata|profile)/keymaps|advancedsettings\.xml|guisettings\.xml|"
                         r"(?<![\w.])sources\.xml", re.IGNORECASE)
 OTHER_ADDON = re.compile(r"special://(?:profile|userdata)/addon_data/([\w.\-]+)|special://home/addons/([\w.\-]+)")
@@ -55,6 +57,7 @@ DATABASES = re.compile(r"special://database|special://profile/database|"
 
 KEY_NAMES = ("api_key", "apikey", "api-key", "client_secret", "secret", "token", "password")
 KEY_VALUE = re.compile(r"^[A-Za-z0-9_-]{16,}$")
+KEY_WORDS = re.compile(r"^[A-Za-z]+(?:[_-][A-Za-z]+)+$")
 
 LOOPS = (ast.For, ast.AsyncFor, ast.While)
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
@@ -123,7 +126,7 @@ def _file_rows(sub: Submission, rel: str, tree: ast.Module, stops: set[str]) -> 
         elif isinstance(node, ast.AugAssign) and names.qualify(node.target) == "sys.path":
             rows.append(_sys_path(sub, rel, node))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
-            rows += _string_rows(sub, rel, node, parents)
+            rows += _string_rows(sub, rel, node, parents, names)
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.Dict, ast.Call)):
             rows += _key_rows(sub, rel, node)
     return rows + _kodi_file_rows(sub, rel, tree, names, bound)
@@ -537,14 +540,14 @@ def _call_rows(sub: Submission, rel: str, node: ast.Call, names: Names, parents:
     return rows
 
 
-def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict) -> list[dict]:
+def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict, names: Names) -> list[dict]:
     """Absolute paths, Kodi's databases and a set X-Forwarded-For header in a string literal."""
     text, path, line, rows = str(node.value), sub.abs(rel), node.lineno, []
     parent = parents.get(node)
     compared = isinstance(parent, ast.Compare) or (
         isinstance(parent, ast.Call) and isinstance(parent.func, ast.Attribute) and
         parent.func.attr in ("startswith", "endswith", "find", "index", "count"))
-    if ABSOLUTE.match(text) and not compared:
+    if ABSOLUTE.match(text) and not compared and not QUERY.search(text) and not _web_part(node, parents, names):
         rows.append(finding("py.absolute-path", path, line, text[:60],
                             f"{text[:60]} is a path on one machine; build paths from special:// with "
                             f"xbmcvfs.translatePath"))
@@ -560,6 +563,21 @@ def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict) -
                             "An X-Forwarded-For header makes the request claim another address to get around "
                             "geo-blocking, which the Kodi repo does not accept"))
     return rows
+
+
+def _web_part(node: ast.Constant, parents: dict, names: Names) -> bool:
+    """True for a string joined after other text or passed to a web call or untraced method."""
+    parent = parents.get(node)
+    if isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Add) and node is parent.right:
+        return True
+    if isinstance(parent, ast.JoinedStr) and node is not parent.values[0]:
+        return True
+    if isinstance(parent, ast.keyword):
+        parent = parents.get(parent)
+    if not isinstance(parent, ast.Call) or node is parent.func:
+        return False
+    called = names.call(parent)
+    return called in WEB_CALLS or (called is None and isinstance(parent.func, ast.Attribute))
 
 
 def _kodi_target(sub: Submission, text: str) -> str | None:
@@ -761,9 +779,9 @@ def _key_value(node) -> str | None:
 
 
 def _looks_like_key(value: str) -> bool:
-    """True for 16 or more key characters that are not a placeholder."""
+    """True for 16 or more key characters that are not a placeholder or words joined by _ or -."""
     lowered = value.lower()
-    return bool(KEY_VALUE.match(value)) and len(set(value)) > 1 and \
+    return bool(KEY_VALUE.match(value)) and len(set(value)) > 1 and not KEY_WORDS.match(value) and \
         not any(word in lowered for word in ("placeholder", "your_", "xxx"))
 
 
@@ -781,7 +799,7 @@ def _key_rows(sub: Submission, rel: str, node) -> list[dict]:
                  for k, v in zip(node.keys, node.values)]
     elif isinstance(node, ast.Call):
         pairs = [(k.arg, k.value) for k in node.keywords]
-    return [finding("py.plaintext-key", sub.abs(rel), node.lineno, name or "",
+    return [finding("py.plaintext-key", sub.abs(rel), value.lineno, name or "",
                     f"{name} is written in plain text; obfuscate it, as Kodi repo reviewers ask")
             for name, value in pairs if _key_name(name) and _key_value(value)]
 

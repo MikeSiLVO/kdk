@@ -129,6 +129,14 @@ class TestHabits(AddonCase):
                          [("py.absolute-path", "warning"), ("py.addon-own-id", "hint"),
                           ("py.kodi-files", "hint"), ("py.kodi-files", "warning")])
 
+    def test_web_routes_are_not_paths(self):
+        """Routes joined to an address, with a query or sent to an own method pass."""
+        body = ("import requests\nclass Api:\n    def users(self):\n        return self._get_list('/Users/Public')\n"
+                "def media(server):\n    a = requests.get(server + '/media/folder')\n"
+                "    b = f'{server}/media/x'\n    c = '/media/recentlyadded/50?type='\n"
+                "    return open('/media/usb/file.txt')\n")
+        self.assertEqual([r["subject"] for r in self.rows(code(body), "py.absolute")], ["/media/usb/file.txt"])
+
     def test_own_id_in_a_module(self):
         """A module add-on naming its own id gets no row, since Addon() there is the importer."""
         xml = addon_xml("script.module.foo").replace(
@@ -224,10 +232,14 @@ class TestCodeScope(AddonCase):
         self.assertEqual(self.rules(files, "py."), ["py.vendored-module"])
 
     def test_plaintext_keys(self):
-        """A key-shaped literal warns; placeholders, short values and decoded values do not."""
+        """A key-shaped literal warns; placeholders, words, short and decoded values do not."""
         body = ("import base64\nAPI_KEY = 'abcdef0123456789abcd'\nTOKEN = 'YOUR_TOKEN_GOES_HERE_OK'\n"
                 "SECRET = base64.b64decode('YWJjZGVmMDEyMzQ1Njc4OQ==')\nheaders = {'password': 'short'}\n")
         self.assertEqual([r["subject"] for r in self.rows(code(body), "py.plaintext")], ["API_KEY"])
+        body = ("def enum(**names):\n    return names\nMODES = enum(\n    MAIN='main',\n"
+                "    REVOKETOKEN='revoke_private_token',\n    TOKEN='6897bfdca0d64fac8b50ddb117ce7bf6')\n")
+        rows = self.rows(code(body), "py.plaintext")
+        self.assertEqual([(r["subject"], r["line"]) for r in rows], [("TOKEN", 6)])
         files = clean_files()
         files["resources/settings.xml"] = ('<settings version="1"><section id="script.test"><category id="a" '
                                            'label="32000"><group id="1"><setting id="api_key" type="string" '

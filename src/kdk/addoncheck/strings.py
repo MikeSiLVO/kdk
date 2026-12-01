@@ -185,19 +185,27 @@ def check(sub: Submission) -> list[dict]:
                                 f"String {string_id} is outside 30000-30999 and 32000-32999, the ranges add-ons "
                                 f"use by convention"))
     if not computed:
-        used = {use.string_id for use in found}
+        used = {use.string_id for use in found} | _id_literals(sub)
         rows += [finding("strings.unused", sub.abs(source_rel), entry.line, str(string_id),
                          f"String {string_id} is never used") for string_id, entry in sorted(defined.items())
                  if string_id not in used]
     return rows
 
 
+def _id_literals(sub: Submission) -> set[int]:
+    """Ints in the add-on string ranges anywhere in its Python, such as a lookup table holds."""
+    return {node.value for tree in sub.own_code().values() for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and type(node.value) is int
+            and any(low <= node.value <= high for low, high in ADDON_RANGES)}
+
+
 def _ui_text(node: ast.AST, name: str, provider: str) -> str | None:
-    """Literal text holding a word not in capitals, unless add-on name, provider, URL or path."""
+    """Literal text with a word not all caps, fields as {...}; None for product name, URL, path."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        text = node.value
+        text = shown = node.value
     elif isinstance(node, ast.JoinedStr):
-        text = "".join(v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str))
+        text = "".join(str(v.value) for v in node.values if isinstance(v, ast.Constant))
+        shown = "".join(str(v.value) if isinstance(v, ast.Constant) else "{...}" for v in node.values)
     else:
         return None
     bare, stripped = _NOT_WORDS.sub("", text), text.strip()
@@ -205,7 +213,7 @@ def _ui_text(node: ast.AST, name: str, provider: str) -> str | None:
     words = [run for run in re.findall(r"[^\W\d_]{2,}", bare) if not run.isupper()]
     if not words or product or "://" in text or text.startswith("/"):
         return None
-    return text
+    return shown
 
 
 def _hardcoded_rows(sub: Submission) -> list[dict]:
