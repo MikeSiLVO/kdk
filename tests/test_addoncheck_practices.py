@@ -144,14 +144,15 @@ class TestHabits(AddonCase):
         self.assertEqual([r["severity"] for r in self.rows(files, "py.print")], ["warning"])
 
     def test_own_id_paths_and_kodi_files(self):
-        """Own id, home path, other add-on writes and databases get rows; comparisons do not."""
+        """Own id, home path, other add-ons' writes, databases and special:// paths get rows."""
         body = ("import xbmcaddon\na = xbmcaddon.Addon('script.test')\nb = xbmcaddon.Addon('script.other')\n"
                 "p = '/home/me/file.txt'\nok = p.startswith('/storage/')\n"
                 "q = 'special://profile/addon_data/script.other/settings.xml'\nopen(q, 'w').write('x')\n"
                 "r = 'special://profile/addon_data/script.test/cache'\nopen(r, 'w')\ndb = 'MyVideos131.db'\n")
         self.assertEqual(sorted((r["rule"], r["severity"]) for r in self.rows(code(body), "py.")),
                          [("py.absolute-path", "warning"), ("py.addon-own-id", "hint"),
-                          ("py.kodi-files", "error"), ("py.kodi-files", "hint")])
+                          ("py.kodi-files", "error"), ("py.kodi-files", "hint"), ("py.special-path", "warning"),
+                          ("py.special-path", "warning")])
 
     def test_web_routes_are_not_paths(self):
         """Routes joined to an address, with a query or sent to an own method pass."""
@@ -160,6 +161,14 @@ class TestHabits(AddonCase):
                 "    b = f'{server}/media/x'\n    c = '/media/recentlyadded/50?type='\n"
                 "    return open('/media/usb/file.txt')\n")
         self.assertEqual([r["subject"] for r in self.rows(code(body), "py.absolute")], ["/media/usb/file.txt"])
+
+    def test_special_paths_untranslated(self):
+        """Untranslated special:// paths reaching open or os warn; translatePath or xbmcvfs pass."""
+        body = ("import os\nimport xbmcvfs\nBASE = 'special://profile/addon_data/script.test'\n"
+                "open(os.path.join(BASE, 'a.json'))\nopen(os.path.join(xbmcvfs.translatePath(BASE), 'b.json'))\n"
+                "xbmcvfs.File(BASE + '/c.json')\nos.makedirs('special://temp/x')\n")
+        self.assertEqual([(r["line"], r["subject"]) for r in self.rows(code(body), "py.special")],
+                         [(3, "special://profile/addon_data/script.test"), (7, "special://temp/x")])
 
     def test_analytics(self):
         """An analytics endpoint in a string is an error; an ordinary API host is not."""

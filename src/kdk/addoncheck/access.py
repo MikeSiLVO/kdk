@@ -19,6 +19,8 @@ PATH_CALLS = {"join", "translatePath", "translate", "makeLegalFilename", "valida
               "normcase", "realpath", "expanduser", "expandvars", "dirname", "fspath", "fsencode", "fsdecode",
               "Path", "joinpath", "with_name", "with_suffix", "resolve", "absolute", "str", "format", "replace",
               "strip", "rstrip", "lstrip", "lower", "encode", "decode", "quote"}
+TRANSLATES = {"translatePath", "translate"}
+SPECIAL = re.compile(r"special://[\w.\-/]*")
 
 OPENS = {"io.open", "xbmcvfs.File"}
 COPIES = {"xbmcvfs.copy", "shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree"}
@@ -72,6 +74,13 @@ class FileContext(NamedTuple):
     sinks: list[tuple[ast.Call, ast.expr, bool]]
 
 
+class Trace(NamedTuple):
+    """Each file's sources with the file calls each one reaches, and the files' contexts."""
+
+    reached: dict[str, list[tuple[Source, list[tuple[ast.Call, bool]]]]]
+    contexts: dict[str, FileContext]
+
+
 def rows(sub: Submission, rel: str) -> list[dict]:
     """Rows of one file of the add-on's own code, for py.kodi-files."""
     return _analysis(sub)[0].get(rel, [])
@@ -82,6 +91,13 @@ def traced(sub: Submission) -> set[int]:
     return _analysis(sub)[1]
 
 
+def special_rows(sub: Submission, rel: str) -> list[dict]:
+    """Rows of one file for py.special-path: special:// paths given to Python's own file calls."""
+    if "special-rows" not in sub.shared:
+        sub.shared["special-rows"] = _special_rows(sub)
+    return cast("dict[str, list[dict]]", sub.shared["special-rows"]).get(rel, [])
+
+
 def _analysis(sub: Submission) -> tuple[dict[str, list[dict]], set[int]]:
     """Rows by file and the traced strings, worked out once per run across the add-on's files."""
     if "access" not in sub.shared:
@@ -90,15 +106,71 @@ def _analysis(sub: Submission) -> tuple[dict[str, list[dict]], set[int]]:
 
 
 def _analyze(sub: Submission) -> tuple[dict[str, list[dict]], set[int]]:
-    """Analyze where each source reaches file calls, in rounds carrying names across imports."""
+    """Analyze where Kodi's and other add-ons' paths reach file calls, graded per source."""
+    trace = _trace(sub, "kodi", _kodi_target, PATH_CALLS)
+    by_file: dict[str, list[dict]] = {}
+    seen: set[int] = set()
+    for rel, found in trace.reached.items():
+        worst: dict[int, dict] = {}
+        for source, reached in found:
+            # a required add-on's files are there for its dependents to read
+            reached = [(call, writes) for call, writes in reached if writes or source.kind != "required"]
+            if not reached:
+                continue
+            seen |= source.literals
+            row = _row(sub, rel, trace.contexts[rel], source, reached)
+            if row["line"] not in worst or RANK[row["severity"]] > RANK[worst[row["line"]]["severity"]]:
+                worst[row["line"]] = row
+        if worst:
+            by_file[rel] = [worst[line] for line in sorted(worst)]
+    return by_file, seen
+
+
+def _special_rows(sub: Submission) -> dict[str, list[dict]]:
+    """Rows by file for special:// paths reaching a file call that is not xbmcvfs, untranslated."""
+    trace = _trace(sub, "special", _special_target, PATH_CALLS - TRANSLATES)
+    by_file: dict[str, list[dict]] = {}
+    for rel, found in trace.reached.items():
+        names, lines = trace.contexts[rel].names, {}
+        for source, reached in found:
+            python = sorted((call for call, _ in reached if not (names.call(call) or "").startswith("xbmcvfs.")),
+                            key=lambda call: call.lineno)
+            if not python:
+                continue
+            call = python[0]
+            line = source.node.lineno if source.node else call.lineno
+            label = names.call(call) or _spelled(call.func) or "a call"
+            origin = f"{source.text}, which {source.via}," if source.via else source.text
+            lines.setdefault(line, finding(
+                "py.special-path", sub.abs(rel), line, source.text,
+                f"{origin} reaches {label} on line {call.lineno} untranslated; Python's own file calls cannot "
+                f"open a special:// path, so the call fails; pass it through xbmcvfs.translatePath first or use "
+                f"the xbmcvfs call"))
+        if lines:
+            by_file[rel] = [lines[line] for line in sorted(lines)]
+    return by_file
+
+
+def _trace(sub: Submission, kind: str, target: Callable[[Submission, str], tuple[str, str] | None],
+           calls: set[str]) -> Trace:
+    """Follow the strings the target finds to the file calls they reach, once per run and kind."""
+    key = "trace-" + kind
+    if key not in sub.shared:
+        sub.shared[key] = _follow(sub, target, calls)
+    return cast("Trace", sub.shared[key])
+
+
+def _follow(sub: Submission, target: Callable[[Submission, str], tuple[str, str] | None],
+            calls: set[str]) -> Trace:
+    """Follow each source in rounds that carry names across imports, then match the file calls."""
     code = sub.own_code()
-    strings = {rel: _string_sources(sub, tree) for rel, tree in code.items()}
+    strings = {rel: _string_sources(tree, lambda text: target(sub, text)) for rel, tree in code.items()}
     if not any(strings.values()):
-        return {}, set()
+        return Trace({}, {})
     imports = {rel: _imports(sub, rel, tree) for rel, tree in code.items()}
     used = {rel: {_spelled(n) for n in ast.walk(tree) if isinstance(n, (ast.Name, ast.Attribute))}
             for rel, tree in code.items() if imports[rel]}
-    contexts: dict[str, FileContext] = {}
+    contexts = cast("dict[str, FileContext]", sub.shared.setdefault("contexts", {}))
     flows: dict[tuple[str, Source], Flow] = {}
     exports: dict[tuple[str, str], tuple[Source, bool]] = {}
     sources: dict[str, list[Source]] = {}
@@ -112,41 +184,37 @@ def _analyze(sub: Submission) -> tuple[dict[str, list[dict]], set[int]]:
                 contexts[rel] = _context(sub, rel, tree)
             for source in sources[rel]:
                 if (rel, source) not in flows:
-                    flows[(rel, source)] = _flow(contexts[rel], source)
+                    flows[(rel, source)] = _flow(contexts[rel], source, calls)
                 flow = flows[(rel, source)]
                 for name in flow.values | flow.functions:
                     exports.setdefault((rel, name), (source, name in flow.functions))
         if len(exports) == before:
             break
-    by_file: dict[str, list[dict]] = {}
-    seen: set[int] = set()
-    for rel, context in contexts.items():
-        worst: dict[int, dict] = {}
-        for source in sources[rel]:
+    reached: dict[str, list[tuple[Source, list[tuple[ast.Call, bool]]]]] = {}
+    for rel, found in sources.items():
+        for source in found:
             holds = flows[(rel, source)].holds
-            # a required add-on's files are there for its dependents to read
-            reached = [(call, writes) for call, path, writes in context.sinks
-                       if holds(path) and (writes or source.kind != "required")]
-            if not reached:
-                continue
-            seen |= source.literals
-            row = _row(sub, rel, context, source, reached)
-            if row["line"] not in worst or RANK[row["severity"]] > RANK[worst[row["line"]]["severity"]]:
-                worst[row["line"]] = row
-        if worst:
-            by_file[rel] = [worst[line] for line in sorted(worst)]
-    return by_file, seen
+            hits = [(call, writes) for call, path, writes in contexts[rel].sinks if holds(path)]
+            if hits:
+                reached.setdefault(rel, []).append((source, hits))
+    return Trace(reached, contexts)
 
 
-def _string_sources(sub: Submission, tree: ast.Module) -> list[Source]:
-    """Strings in the file naming Kodi's databases, Kodi's own files or another add-on's path."""
+def _string_sources(tree: ast.Module, target: Callable[[str], tuple[str, str] | None]) -> list[Source]:
+    """Strings in the file the target names a kind and text for."""
     found = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            target = _kodi_target(sub, node.value)
-            if target:
-                found.append(Source(node, target[0], target[1], frozenset({id(node)})))
+            named = target(node.value)
+            if named:
+                found.append(Source(node, named[0], named[1], frozenset({id(node)})))
     return found
+
+
+def _special_target(sub: Submission, text: str) -> tuple[str, str] | None:
+    """Kind and text of the special:// path in a string, or None."""
+    found = SPECIAL.search(text)
+    return ("special", found.group(0)[:60]) if found else None
 
 
 def _kodi_target(sub: Submission, text: str) -> tuple[str, str] | None:
@@ -320,8 +388,8 @@ def _local_calls(tree: ast.Module, names: Names) -> dict[ast.Call, list]:
     return calls
 
 
-def _flow(context: FileContext, source: Source) -> Flow:
-    """Follow the source through path expressions, names, own calls and returned values."""
+def _flow(context: FileContext, source: Source, steps: set[str]) -> Flow:
+    """Follow the source through the path calls given, names, own calls and returned values."""
     tree, keys, calls = context.tree, context.keys, context.calls
     tainted: set[tuple] = {(tree, name) for name in source.names if "." not in name}
     returning: set[ast.AST] = set()
@@ -343,8 +411,8 @@ def _flow(context: FileContext, source: Source) -> Flow:
                 return True
             func = expr.func
             name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
-            return name in PATH_CALLS and (any(holds(a) for a in expr.args) or
-                                           (isinstance(func, ast.Attribute) and holds(func.value)))
+            return name in steps and (any(holds(a) for a in expr.args) or
+                                      (isinstance(func, ast.Attribute) and holds(func.value)))
         if isinstance(expr, ast.BinOp):
             return holds(expr.left) or holds(expr.right)
         if isinstance(expr, ast.IfExp):

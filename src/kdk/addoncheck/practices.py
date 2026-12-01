@@ -124,7 +124,7 @@ def _file_rows(sub: Submission, rel: str, tree: ast.Module, stops: set[str]) -> 
             rows += _string_rows(sub, rel, node, parents, names)
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.Dict, ast.Call)):
             rows += _key_rows(sub, rel, node)
-    return rows + access.rows(sub, rel)
+    return rows + access.rows(sub, rel) + access.special_rows(sub, rel)
 
 
 def _annotation_rows(sub: Submission, rel: str, tree: ast.Module) -> list[dict]:
