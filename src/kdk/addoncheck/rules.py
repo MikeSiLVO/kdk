@@ -17,6 +17,7 @@ PREFIXES = {
     "art": "Artwork",
     "py": "Python",
     "api": "Kodi API",
+    "plugin": "Plugin",
     "kdk": "kdk",
 }
 
@@ -145,6 +146,12 @@ RULES = {
     "api.inputstreamaddon": (WARNING, "The inputstreamaddon property, which logs a deprecation on every play."),
     "api.notification-builtin": (HINT, "A Notification builtin where Dialog().notification() does the job."),
     "api.jsonrpc-schema": (ERROR, "A literal JSON-RPC call to a method or property the branch does not have."),
+    "plugin.view-mode": (ERROR, "Container.SetViewMode in a plugin, even behind a setting."),
+    "plugin.player-play": (WARNING, "xbmc.Player().play() in a plugin."),
+    "plugin.listitem-offscreen": (HINT, "A ListItem a plugin builds without offscreen=True; one row for all of "
+                                        "them."),
+    "plugin.reuse-invoker-off": (HINT, "A plugin's reuselanguageinvoker set to false; a warning for a spelling of "
+                                       "true Kodi reads as off."),
     "kdk.check-failed": (ERROR, "A check that crashed, so its results are missing."),
 }
 
