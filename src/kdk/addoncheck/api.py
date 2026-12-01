@@ -129,7 +129,7 @@ def _annotation_strings(tree: ast.Module) -> set[int]:
 
 def check(sub: Submission) -> list[dict]:
     """Issue rows for the Kodi API use in the add-on's own Python and its settings actions."""
-    rows = _settings_prefix_rows(sub)
+    rows, logged = _settings_prefix_rows(sub), {}
     for rel, tree in sub.own_code().items():
         names = file_names(sub, rel)
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
@@ -156,8 +156,50 @@ def check(sub: Submission) -> list[dict]:
                     rows.append(finding("py.result-discarded", sub.abs(rel), node.lineno, called,
                                         f"{called}() only returns a value, and this line discards it, so the "
                                         f"call has no effect"))
+        info = _info_logs(tree, names)
+        if info:
+            logged[rel] = info
     return [r for r in rows if r["rule"] != "py.deprecated-doc"] + _first_uses(
-        [r for r in rows if r["rule"] == "py.deprecated-doc"])
+        [r for r in rows if r["rule"] == "py.deprecated-doc"]) + _info_row(sub, logged)
+
+
+def _info_row(sub: Submission, logged: dict[str, list[int]]) -> list[dict]:
+    """One row for the add-on's LOGINFO logging, at the first file's first use, naming files."""
+    if not logged:
+        return []
+    files = sorted(logged)
+    total = sum(len(lines) for lines in logged.values())
+    listed = ", ".join(files[:3]) + f" and {len(files) - 3} more" if len(files) > 3 else \
+        ", ".join(files[:-1]) + " and " + files[-1] if len(files) > 1 else files[0]
+    uses = f"{total} uses" if total > 1 else "1 use"
+    return [finding("api.log-info", sub.abs(files[0]), logged[files[0]][0], "xbmc.LOGINFO",
+                    f"xbmc.log at LOGINFO writes to every user's log, {uses} in {listed}; the Kodi repo asks "
+                    f"add-ons to log at LOGDEBUG, which shows only with debug logging on", HINT)]
+
+
+def _info_logs(tree: ast.Module, names: Names) -> list[int]:
+    """Lines of xbmc.log calls at LOGINFO, and of LOGINFO defaults a function hands to xbmc.log."""
+    lines = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and names.call(node) == "xbmc.log":
+            level = _log_level(node)
+            if level is not None and names.qualify(level) == "xbmc.LOGINFO":
+                lines.add(node.lineno)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            params = [a.arg for a in node.args.posonlyargs + node.args.args]
+            defaults = dict(zip(params[len(params) - len(node.args.defaults):], node.args.defaults))
+            defaults.update({a.arg: d for a, d in zip(node.args.kwonlyargs, node.args.kw_defaults) if d is not None})
+            for call in ast.walk(node):
+                level = _log_level(call) if isinstance(call, ast.Call) and names.call(call) == "xbmc.log" else None
+                if isinstance(level, ast.Name) and level.id in defaults and \
+                        names.qualify(defaults[level.id]) == "xbmc.LOGINFO":
+                    lines.add(defaults[level.id].lineno)
+    return sorted(lines)
+
+
+def _log_level(node: ast.Call) -> ast.expr | None:
+    """The level an xbmc.log call passes, by keyword or second argument; None for the default."""
+    return next((k.value for k in node.keywords if k.arg == "level"), node.args[1] if len(node.args) > 1 else None)
 
 
 def _first_uses(rows: list[dict]) -> list[dict]:

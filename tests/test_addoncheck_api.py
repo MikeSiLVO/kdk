@@ -127,6 +127,16 @@ class TestBuiltinPrefix(AddonCase):
         self.assertEqual([(r["line"], r["severity"]) for r in self.rows(code(body), "api.install")],
                          [(6, "warning"), (8, "warning")])
 
+    def test_log_info(self):
+        """LOGINFO and a wrapper's LOGINFO default give one row per add-on; LOGDEBUG passes."""
+        body = ("xbmc.log('a', xbmc.LOGINFO)\nxbmc.log('b', level=xbmc.LOGDEBUG)\nxbmc.log('c', xbmc.LOGERROR)\n"
+                "def log(msg, level=xbmc.LOGINFO):\n    xbmc.log(msg, level)\nxbmc.log('d')\n")
+        files = {**code(body), "resources/lib/other.py": "import xbmc\nxbmc.log('e', xbmc.LOGINFO)\n"}
+        rows = self.rows(files, "api.log")
+        self.assertEqual([(r["file"].rsplit("/", 1)[-1], r["line"], r["severity"]) for r in rows],
+                         [("main.py", 6, "hint")])
+        self.assertIn("3 uses in resources/lib/main.py and resources/lib/other.py", rows[0]["message"])
+
     def test_in_settings(self):
         """An action attribute and an action setting's data are checked."""
         files = {**clean_files(), "resources/settings.xml": (
