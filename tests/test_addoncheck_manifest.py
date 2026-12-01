@@ -196,6 +196,13 @@ class TestMetadata(AddonCase):
         self.assertEqual(self.rules(clean_files(metadata=meta), "addon.lang"), ["addon.lang-en-gb",
                                                                                 "addon.lang-format"])
 
+    def test_language_with_country(self):
+        """A <language> code with a country warns; two-letter codes pass."""
+        rows = self.rows(clean_files(metadata=METADATA + "\n    <language>en_GB de</language>"), "addon.language")
+        self.assertEqual([(r["subject"], r["severity"]) for r in rows], [("en_GB", "warning")])
+        self.assertEqual(self.rules(clean_files(metadata=METADATA + "\n    <language>en de</language>"),
+                                    "addon.language"), [])
+
     def test_news_missing_and_repeated(self):
         """No news warns; two news for one language warns."""
         self.assertEqual(self.rules(clean_files(metadata=METADATA.replace("<news>v1.0.0 - first release</news>",

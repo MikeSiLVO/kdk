@@ -15,7 +15,8 @@ GIT_NAMES = {".git", ".github", ".gitignore", ".gitattributes", ".gitmodules", "
 DEV_FILES = ("*.pyc", "*.pyo", ".travis.yml", "setup.py", "setup.cfg", "manifest.in", "requirements*.txt", "tox.ini",
              "makefile", "pyproject.toml", ".editorconfig", ".pre-commit-config.yaml", "ruff.toml", ".ruff.toml",
              "pyrightconfig.json", ".pylintrc", ".flake8", ".ds_store", "thumbs.db", "desktop.ini", "*.orig", "*.bak",
-             "*.swp", "*~", "* - copy.*", "*.rej")
+             "*.swp", "*~", "* - copy.*", "*.rej", "poetry.lock", "codecov.yml", ".codecov.yml", ".project", "*.xcf",
+             "publication_checklist.md", "contributing.md", "claude.md", "agents.md", "todo.md", "todo.txt")
 # inside bundled third-party code only these count; its own packaging files are its business
 BUNDLED_DEV = {"__pycache__", "*.pyc"}
 DOC_FOLDERS = {"docs", "doc", "examples"}
@@ -48,7 +49,14 @@ def check(sub: Submission) -> list[dict]:
         rows += [finding("files.executable", sub.abs(rel), 0, rel,
                          f"{rel} is marked executable; Kodi add-ons ship no executables, clear the bit")
                  for rel, executable in sub.files.items() if executable]
-    return rows + _binary_rows(sub) + _name_rows(sub) + _parse_rows(sub) + _nested_rows(sub)
+    return rows + _binary_rows(sub) + _name_rows(sub) + _parse_rows(sub) + _nested_rows(sub) + _init_rows(sub)
+
+
+def _init_rows(sub: Submission) -> list[dict]:
+    """An __init__.py of the add-on's own code holding nothing but comments."""
+    return [finding("files.empty-init", sub.abs(rel), 0, rel,
+                    f"{rel} is empty, and Python 3 imports the folder without it; it can go")
+            for rel, tree in sub.own_code().items() if rel.rsplit("/", 1)[-1] == "__init__.py" and not tree.body]
 
 
 def _dev_name(name: str, bundled: bool) -> bool:

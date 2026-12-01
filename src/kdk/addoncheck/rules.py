@@ -41,6 +41,8 @@ RULES = {
     "addon.lang-en-gb": (ERROR, "Translated metadata with no en_GB variant; a warning for a single variant in "
                                 "another language."),
     "addon.lang-format": (WARNING, "A metadata lang value that is not ll_CC, such as de."),
+    "addon.language-code": (WARNING, "A <language> code with a country, such as en_GB, where the language alone "
+                                     "covers every country."),
     "addon.news-missing": (WARNING, "No <news>, so users browsing the repo see no changes."),
     "addon.news-multiple": (WARNING, "Several <news> for one language, of which Kodi shows only the first."),
     "addon.changelog-file": (HINT, "A changelog.txt beside <news>, which Kodi never shows."),
@@ -71,6 +73,7 @@ RULES = {
     "files.xml-invalid": (ERROR, "An XML file that is not well-formed."),
     "files.json-invalid": (ERROR, "A JSON file that does not parse."),
     "files.nested-addon": (ERROR, "A folder inside the add-on holding its own addon.xml."),
+    "files.empty-init": (HINT, "An empty __init__.py in the add-on's own code."),
     "lang.layout": (ERROR, "A language folder without resource.language. in its name."),
     "lang.base-folder": (ERROR, "Language files outside resources/language, where Kodi never reads them."),
     "lang.strings-xml": (ERROR, "A strings.xml, which Kodi no longer reads."),

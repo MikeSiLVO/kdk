@@ -282,7 +282,7 @@ def _metadata_rows(sub: Submission, root) -> list[dict]:
                             f"The name {name!r} uses Kodi or XBMC, which the Kodi team asks add-ons to leave out"))
     if meta is None:
         return rows
-    rows += _language_rows(sub, meta) + _news_rows(sub, meta)
+    rows += _language_rows(sub, meta) + _news_rows(sub, meta) + _language_code_rows(sub, meta)
     for tag in ("email", "forum", "language"):
         for node in meta.findall(tag):
             if not (node.text or "").strip():
@@ -294,6 +294,21 @@ def _metadata_rows(sub: Submission, root) -> list[dict]:
             rows.append(finding("addon.forum-url", sub.xml_path, node.sourceline, "forum",
                                 f"{url} is not a forum thread; link the add-on's own thread"))
     return rows + _placeholder_rows(sub, meta)
+
+
+def _language_code_rows(sub: Submission, meta) -> list[dict]:
+    """Codes in the first <language> that name a country, which the language alone would cover."""
+    node = meta.find("language")
+    if node is None:
+        return []
+    rows = []
+    for code in (node.text or "").split(" "):
+        if LANG_CODE.match(code):
+            base = code.split("_", 1)[0]
+            rows.append(finding("addon.language-code", sub.xml_path, node.sourceline, code,
+                                f"With the foreign-language filter on, Kodi lists the add-on for {code} only to "
+                                f"users whose locale is exactly {code}; {base} reaches every {base} user"))
+    return rows
 
 
 def _language_rows(sub: Submission, meta) -> list[dict]:

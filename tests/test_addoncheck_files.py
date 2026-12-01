@@ -25,6 +25,22 @@ class TestUnwanted(AddonCase):
         self.assertEqual(sorted(r["subject"] for r in self.rows(files, "files.dev")),
                          ["pyproject.toml", "resources/lib/x.pyc"])
 
+    def test_dev_files_reviewers_ask_about(self):
+        """Lock, coverage, IDE, art source, checklist, agent and to-do files are flagged."""
+        files = {**clean_files(), "poetry.lock": "", "codecov.yml": "", ".project": "", "art.xcf": b"\x00",
+                 "PUBLICATION_CHECKLIST.md": "", "Makefile": "", "AGENTS.md": "", "CLAUDE.md": "",
+                 "CONTRIBUTING.md": "", "TODO.md": ""}
+        self.assertEqual(sorted(r["subject"] for r in self.rows(files, "files.")),
+                         [".project", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "Makefile",
+                          "PUBLICATION_CHECKLIST.md", "TODO.md", "art.xcf", "codecov.yml", "poetry.lock"])
+
+    def test_empty_init(self):
+        """An __init__.py with only comments is a hint; one with code or a docstring is not."""
+        files = {**clean_files(), "resources/__init__.py": "# package\n", "resources/lib/__init__.py": "",
+                 "resources/lib/sub/__init__.py": '"""Helpers."""\n', "resources/lib/pkg/__init__.py": "X = 1\n"}
+        self.assertEqual(sorted(r["subject"] for r in self.rows(files, "files.empty-init")),
+                         ["resources/__init__.py", "resources/lib/__init__.py"])
+
     def test_bundled_code_keeps_its_packaging(self):
         """A bundled package's setup.py is left alone; its __pycache__ is not."""
         files = {**clean_files(), "resources/lib/requests/__init__.py": "", "resources/lib/requests/setup.py": "",
