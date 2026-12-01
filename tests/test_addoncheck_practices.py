@@ -298,9 +298,27 @@ class TestRiskyCode(AddonCase):
     """Calls to eval and exec, a set X-Forwarded-For header, and modules some systems lack."""
 
     def test_eval_and_exec(self):
-        """Calls to the builtins warn; a function of the same name defined in the file does not."""
+        """Calls to the builtins get rows; a function of that name defined in the file does not."""
         self.assertEqual(self.rules(code("x = eval('1')\nexec('y = 2')\n"), "py.eval"), ["py.eval", "py.eval"])
         self.assertEqual(self.rules(code("def eval(text):\n    return text\nx = eval('1')\n"), "py.eval"), [])
+
+    def test_eval_graded_by_its_text(self):
+        """A plugin URL parameter is an error, own text and settings a hint, anything else warns."""
+        body = ("import sys\nfrom urllib.parse import parse_qs\nimport xbmcaddon\n"
+                "args = parse_qs(sys.argv[2][1:])\nmode = args.get('mode')\neval(mode[0] + '()')\n"
+                "LANG = xbmcaddon.Addon().getSetting('lang')\nTABLE = eval('TABLE_%s' % LANG)\n"
+                "def run(text):\n    return eval(text)\n")
+        self.assertEqual([(r["line"], r["severity"]) for r in self.rows(code(body), "py.eval")],
+                         [(6, "error"), (8, "hint"), (10, "warning")])
+
+    def test_eval_of_parameters_from_another_file(self):
+        """URL parameters an add-on helper in another file parses are followed to the exec."""
+        files = {**clean_files(),
+                 "resources/lib/util.py": "import sys\ndef params():\n"
+                                          "    return dict(p.split('=') for p in sys.argv[2][1:].split('&'))\n",
+                 "resources/lib/main.py": "from resources.lib.util import params\naction = params().get('action')\n"
+                                          "exec(action + '()')\n"}
+        self.assertEqual([(r["line"], r["severity"]) for r in self.rows(files, "py.eval")], [(3, "error")])
 
     def test_geo_spoof(self):
         """Setting the header is an error; reading it is not."""

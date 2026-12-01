@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from lxml import etree as ET
 
-from . import access
+from . import access, origins
 from .names import Names, file_names
 from .releases import PACKAGED_PYTHON, python_level, python_reason
 from .rules import ERROR, HINT, finding
@@ -545,10 +545,25 @@ def _call_rows(sub: Submission, rel: str, node: ast.Call, names: Names, parents:
                             "datetime.strptime can raise TypeError after its first use in a Kodi session; use "
                             "datetime(*time.strptime(text, format)[:6]) or fromisoformat", HINT))
     if isinstance(node.func, ast.Name) and node.func.id in ("eval", "exec") and node.func.id not in bound:
-        rows.append(finding("py.eval", path, line, node.func.id,
-                            f"{node.func.id}() runs any text it is given as Python; parse the data instead, such "
-                            f"as with json.loads or ast.literal_eval"))
+        rows.append(_eval_row(sub, rel, node, node.func.id))
     return rows
+
+
+def _eval_row(sub: Submission, rel: str, node: ast.Call, name: str) -> dict:
+    """The row for an eval() or exec(), graded by where the text it runs comes from."""
+    source = origins.origin(sub, rel, node.args[0]) if node.args else origins.UNKNOWN
+    if source == origins.URL:
+        return finding("py.eval", sub.abs(rel), node.lineno, name,
+                       f"{name}() runs text a plugin URL parameter reaches, and any add-on, skin, favourite or "
+                       f"JSON-RPC client can open a plugin URL, so it runs whatever Python they send; look the "
+                       f"value up in a dict of the add-on's functions instead", ERROR)
+    if source == origins.OWN:
+        return finding("py.eval", sub.abs(rel), node.lineno, name,
+                       f"{name}() runs text built only from the add-on's own strings, numbers and settings; a dict "
+                       f"or getattr() does the same without running code", HINT)
+    return finding("py.eval", sub.abs(rel), node.lineno, name,
+                   f"{name}() runs any text it is given as Python; parse the data instead, such as with json.loads "
+                   f"or ast.literal_eval")
 
 
 def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict, names: Names) -> list[dict]:

@@ -1,0 +1,214 @@
+"""Where text the add-on evaluates comes from: a plugin URL, the add-on's own text, or untraced."""
+
+from __future__ import annotations
+
+import ast
+from typing import cast
+
+from .access import last_name, setting_read
+from .names import file_names, module_file
+from .submission import Submission
+
+URL = "url"
+OWN = "own"
+UNKNOWN = "unknown"
+
+URL_PARSERS = {"parse_qs", "parse_qsl"}
+NUMBERS = {"int", "float", "len", "round", "abs", "bool", "ord"}
+TEXT_CALLS = {"str", "repr", "format", "min", "max", "sorted", "tuple", "list", "dict", "set"}
+TEXT_METHODS = {"format", "join", "replace", "lower", "upper", "strip", "lstrip", "rstrip", "capitalize", "title",
+                "split", "get", "keys", "values", "items", "copy"}
+JOINED = (ast.BinOp, ast.BoolOp, ast.JoinedStr, ast.FormattedValue, ast.Tuple, ast.List, ast.Set, ast.Starred,
+          ast.NamedExpr)
+DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+DEPTH = 12
+
+
+def origin(sub: Submission, rel: str, expr: ast.AST) -> str:
+    """URL when a plugin URL parameter reaches it, OWN for only own text, else UNKNOWN."""
+    if "origins" not in sub.shared:
+        sub.shared["origins"] = Origins(sub)
+    return cast("Origins", sub.shared["origins"]).of(rel, expr, 0, set())
+
+
+def _combined(kinds: list[str]) -> str:
+    """URL when any part has it, OWN when every part is the add-on's own, else UNKNOWN."""
+    if URL in kinds:
+        return URL
+    return OWN if all(kind == OWN for kind in kinds) else UNKNOWN
+
+
+class Origins:
+    """Origin finder for one run, each file's parents and function's returns worked out once."""
+
+    def __init__(self, sub: Submission):
+        self.sub = sub
+        self.parents: dict[str, dict[ast.AST, ast.AST]] = {}
+        self.returned: dict[int, str] = {}
+
+    def of(self, rel: str, expr: ast.AST, depth: int, seen: set) -> str:
+        """Origin of an expression in the file; UNKNOWN past the cap on name and attribute hops."""
+        if isinstance(expr, ast.Constant) or isinstance(expr, (ast.Compare, ast.UnaryOp)):
+            return OWN
+        if isinstance(expr, (ast.Name, ast.Attribute)) and depth >= DEPTH:
+            return UNKNOWN
+        if isinstance(expr, ast.Name):
+            return self._name(rel, expr, depth + 1, seen)
+        if isinstance(expr, ast.Attribute):
+            return self._attribute(rel, expr, depth + 1, seen)
+        if isinstance(expr, ast.Subscript):
+            return OWN if "setting" in last_name(expr.value).lower() else self.of(rel, expr.value, depth, seen)
+        if isinstance(expr, ast.Call):
+            return self._call(rel, expr, depth, seen)
+        if isinstance(expr, ast.IfExp):
+            parts = [expr.body, expr.orelse]
+        elif isinstance(expr, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            parts = [expr.elt]
+        elif isinstance(expr, ast.DictComp):
+            parts = [expr.key, expr.value]
+        elif isinstance(expr, ast.Dict):
+            parts = [k for k in expr.keys if k is not None] + expr.values
+        elif isinstance(expr, JOINED):
+            parts = [c for c in ast.iter_child_nodes(expr) if isinstance(c, ast.expr)]
+        else:
+            return UNKNOWN
+        return _combined([self.of(rel, part, depth, seen) for part in parts])
+
+    def _name(self, rel: str, node: ast.Name, depth: int, seen: set) -> str:
+        """Origin of a name: sys.argv, or every value the function or module binds it to."""
+        if file_names(self.sub, rel).qualify(node) == "sys.argv":
+            return URL
+        tree = self.sub.trees()[rel]
+        scope = self._scope(rel, node)
+        values = _bindings(scope, node.id)
+        if values == [] and scope is not tree:
+            values = _bindings(tree, node.id)
+        if not values:
+            return UNKNOWN
+        key = (rel, id(scope), node.id)
+        if key in seen:
+            return OWN
+        return _combined([self.of(rel, value, depth, seen | {key}) for value in values])
+
+    def _attribute(self, rel: str, node: ast.Attribute, depth: int, seen: set) -> str:
+        """Origin of sys.argv or a self attribute, from every value the file sets it to."""
+        if file_names(self.sub, rel).qualify(node) == "sys.argv":
+            return URL
+        if not (isinstance(node.value, ast.Name) and node.value.id in ("self", "cls")):
+            return UNKNOWN
+        key = (rel, "self", node.attr)
+        if key in seen:
+            return OWN
+        values = [n.value for n in ast.walk(self.sub.trees()[rel])
+                  if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and n.value is not None and
+                  any(isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id in ("self", "cls")
+                      and t.attr == node.attr for t in (n.targets if isinstance(n, ast.Assign) else [n.target]))]
+        return _combined([self.of(rel, v, depth, seen | {key}) for v in values]) if values else UNKNOWN
+
+    def _call(self, rel: str, node: ast.Call, depth: int, seen: set) -> str:
+        """Origin of a call: parsed URL, number, setting, text call or what the function returns."""
+        func, name, names = node.func, last_name(node.func), file_names(self.sub, rel)
+        called = names.call(node) or ""
+        if name in URL_PARSERS:
+            return URL
+        if (isinstance(func, ast.Name) and name in NUMBERS) or called.startswith("random.") or setting_read(node):
+            return OWN
+        parts = list(node.args) + [k.value for k in node.keywords]
+        receiver = names.qualify(func.value) if isinstance(func, ast.Attribute) else ""
+        if isinstance(func, ast.Attribute) and (receiver is None or receiver.endswith("()")):
+            parts.append(func.value)
+        kinds = [self.of(rel, part, depth, seen) for part in parts]
+        if URL in kinds:
+            return URL
+        if (isinstance(func, ast.Name) and name in TEXT_CALLS) or (isinstance(func, ast.Attribute) and
+                                                                  name in TEXT_METHODS):
+            return _combined(kinds)
+        target = self._function(rel, node)
+        return self._returns(*target, depth, seen) if target else UNKNOWN
+
+    def _function(self, rel: str, node: ast.Call) -> tuple[str, ast.AST] | None:
+        """File and definition of the add-on's own function a call runs, or None."""
+        trees, func = self.sub.trees(), node.func
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ("self", "cls"):
+            found = [n for c in trees[rel].body if isinstance(c, ast.ClassDef) for n in c.body
+                     if isinstance(n, DEFS[:2]) and n.name == func.attr]
+            return (rel, found[0]) if found else None
+        for imported in ast.walk(trees[rel]):
+            if isinstance(imported, ast.ImportFrom):
+                for alias in imported.names:
+                    local = alias.asname or alias.name
+                    if isinstance(func, ast.Name) and func.id == local:
+                        return _defined(trees, module_file(trees, rel, imported.module or "", imported.level),
+                                        alias.name)
+                    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and \
+                            func.value.id == local:
+                        dotted = ".".join(p for p in (imported.module, alias.name) if p)
+                        return _defined(trees, module_file(trees, rel, dotted, imported.level), func.attr)
+            elif isinstance(imported, ast.Import) and isinstance(func, ast.Attribute) and \
+                    isinstance(func.value, ast.Name):
+                for alias in imported.names:
+                    if alias.asname == func.value.id:
+                        return _defined(trees, module_file(trees, rel, alias.name, 0), func.attr)
+        return _defined(trees, rel, func.id) if isinstance(func, ast.Name) else None
+
+    def _returns(self, rel: str, function: ast.AST, depth: int, seen: set) -> str:
+        """Origin of what the function returns, once per run; OWN while in progress."""
+        key = id(function)
+        if key not in self.returned:
+            self.returned[key] = OWN
+            values = [n.value for n in _own_nodes(function) if isinstance(n, ast.Return) and n.value is not None]
+            self.returned[key] = _combined([self.of(rel, v, depth, seen) for v in values]) if values else UNKNOWN
+        return self.returned[key]
+
+    def _scope(self, rel: str, node: ast.AST) -> ast.AST:
+        """The function around the node, else the module."""
+        if rel not in self.parents:
+            tree = self.sub.trees()[rel]
+            self.parents[rel] = {child: n for n in ast.walk(tree) for child in ast.iter_child_nodes(n)}
+        parents = self.parents[rel]
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, DEFS):
+                return node
+        return node
+
+
+def _defined(trees: dict[str, ast.Module], rel: str | None, name: str) -> tuple[str, ast.AST] | None:
+    """The file's top-level function of that name, with the file; None when there is none."""
+    if rel is None:
+        return None
+    found = [n for n in trees[rel].body if isinstance(n, DEFS[:2]) and n.name == name]
+    return (rel, found[0]) if found else None
+
+
+def _own_nodes(scope: ast.AST) -> list[ast.AST]:
+    """Nodes in the function or module, nested functions and classes left out."""
+    found: list[ast.AST] = []
+    stack = list(ast.iter_child_nodes(scope))
+    while stack:
+        node = stack.pop()
+        found.append(node)
+        if not isinstance(node, (*DEFS, ast.ClassDef)):
+            stack.extend(ast.iter_child_nodes(node))
+    return found
+
+
+def _bindings(scope: ast.AST, name: str) -> list[ast.expr] | None:
+    """Values the scope binds the name to; None for a parameter, which callers fill."""
+    if isinstance(scope, DEFS) and name in {a.arg for a in ast.walk(scope.args) if isinstance(a, ast.arg)}:
+        return None
+    found = []
+    for node in _own_nodes(scope):
+        if isinstance(node, ast.Assign) and any(isinstance(n, ast.Name) and n.id == name
+                                                for t in node.targets for n in ast.walk(t)):
+            found.append(node.value)
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node.value is not None and \
+                isinstance(node.target, ast.Name) and node.target.id == name:
+            found.append(node.value)
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)) and \
+                any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(node.target)):
+            found.append(node.iter)
+        elif isinstance(node, ast.withitem) and isinstance(node.optional_vars, ast.Name) and \
+                node.optional_vars.id == name:
+            found.append(node.context_expr)
+    return found
