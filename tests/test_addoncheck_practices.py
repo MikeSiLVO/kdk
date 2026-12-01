@@ -102,6 +102,14 @@ class TestHabits(AddonCase):
                 "        break\n")
         self.assertEqual(self.rules(code(body), "py.sleep"), [])
 
+    def test_abort_ignored(self):
+        """A while loop dropping waitForAbort's result warns; checking abort or time passes."""
+        body = ("import time\nimport xbmc\nm = xbmc.Monitor()\nwhile not xbmc.Player().isPlayingVideo():\n"
+                "    m.waitForAbort(0.25)\nwhile not xbmc.Player().isPlaying() and not m.abortRequested():\n"
+                "    m.waitForAbort(0.25)\nt0 = time.time()\nwhile time.time() - t0 < 10:\n    m.waitForAbort(0.5)\n"
+                "for i in range(5):\n    m.waitForAbort(1)\nwhile True:\n    if m.waitForAbort(1):\n        break\n")
+        self.assertEqual([r["line"] for r in self.rows(code(body), "py.abort")], [5])
+
     def test_print_and_sys_path(self):
         """A print to stdout warns, or hints in a non-entry main block; sys.path changes warn."""
         body = ("import sys\nprint('x')\nprint('y', file=sys.stderr)\nsys.path.insert(0, 'lib')\n"

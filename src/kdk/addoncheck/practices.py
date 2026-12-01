@@ -111,7 +111,7 @@ def _file_rows(sub: Submission, rel: str, tree: ast.Module, stops: set[str]) -> 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             rows += _call_rows(sub, rel, node, names, parents, bound, flags) + \
-                _sleep_rows(sub, rel, node, parents, scope)
+                _sleep_rows(sub, rel, node, parents, scope) + _dropped_abort_rows(sub, rel, node, parents, scope)
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             modules = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
             for module in modules:
@@ -433,6 +433,21 @@ def _sleep_rows(sub: Submission, rel: str, node: ast.Call, parents: dict, scope:
                         f"{blocks} without seeing Kodi's abort; xbmc.Monitor().waitForAbort() returns early "
                         f"when Kodi stops", HINT)]
     return []
+
+
+def _dropped_abort_rows(sub: Submission, rel: str, node: ast.Call, parents: dict, scope: FileScope) -> list[dict]:
+    """The row for a waitForAbort whose result an unbounded while loop drops and never checks."""
+    if not (isinstance(node.func, ast.Attribute) and node.func.attr == "waitForAbort" and
+            isinstance(parents.get(node), ast.Expr)) or _after_abort(node, parents, scope.stops):
+        return []
+    loop = next((parent for child, parent in _enclosing(node, parents)
+                 if isinstance(parent, LOOPS) and child in parent.body), None)
+    if not isinstance(loop, ast.While) or _polls_abort(loop, scope.stops) or \
+            _time_cap(loop.test, scope.names, scope.numbers) is not None:
+        return []
+    return [finding("py.abort-ignored", sub.abs(rel), node.lineno, "waitForAbort",
+                    "waitForAbort returns True once Kodi asks the add-on to stop, but the loop drops it and spins "
+                    "on until its own condition ends; break when it returns True")]
 
 
 def _number(node) -> float | None:
