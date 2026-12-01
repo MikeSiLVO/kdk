@@ -51,7 +51,7 @@ def check(sub: Submission) -> list[dict]:
                          f"{rel} is marked executable; Kodi add-ons ship no executables, clear the bit")
                  for rel, executable in sub.files.items() if executable]
     return rows + _binary_rows(sub) + _name_rows(sub) + _parse_rows(sub) + _nested_rows(sub) + _init_rows(sub) + \
-        _text_rows(sub, reported)
+        _text_rows(sub, reported) + _case_rows(sub, reported)
 
 
 def _text_rows(sub: Submission, reported: set[str]) -> list[dict]:
@@ -85,6 +85,33 @@ def _text_rows(sub: Submission, reported: set[str]) -> list[dict]:
                                 f"with Unix line endings, and XML files that open with <?xml ...?>",
                                 WARNING if must else HINT))
     return rows
+
+
+def _case_exempt(parts: list[str]) -> bool:
+    """True when README, COPYING or a license, or in skins, a language, git or dev folder."""
+    # a skin overrides a window by its file name, case included
+    return parts[-1].upper().startswith(("README", "COPYING")) or parts[:2] == ["resources", "skins"] or \
+        any(p.upper().startswith(("LICENSE", "LICENCE")) for p in parts) or parts[0] == "language" or \
+        parts[:2] == ["resources", "language"] or any(p in GIT_NAMES or p.lower() in DEV_FOLDERS for p in parts)
+
+
+def _case_rows(sub: Submission, reported: set[str]) -> list[dict]:
+    """One row naming files and folders with upper-case letters, the first few listed."""
+    found = []
+    for rel in sorted(set(sub.files) | sub.dirs):
+        parts = rel.split("/")
+        folder = rel in sub.dirs
+        if parts[-1] == parts[-1].lower() or rel in reported or sub.bundled(rel + "/" if folder else rel) or \
+                _case_exempt(parts):
+            continue
+        found.append(rel + "/" if folder else rel)
+    if not found:
+        return []
+    listed = ", ".join(found[:3]) + f" and {len(found) - 3} more" if len(found) > 3 else \
+        ", ".join(found[:-1]) + " and " + found[-1] if len(found) > 1 else found[0]
+    return [finding("files.lowercase", sub.abs(found[0]), 0, found[0],
+                    f"Upper-case letters in {listed}; the Kodi repo asks for lower-case file and folder names, as "
+                    f"a path written in another case fails on systems that tell case apart", HINT)]
 
 
 def _init_rows(sub: Submission) -> list[dict]:

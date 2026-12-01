@@ -123,6 +123,17 @@ class TestNamesAndParsing(AddonCase):
                          [("resources/a.xml", "warning"), ("resources/b.xml", "warning"),
                           ("resources/c.json", "hint")])
 
+    def test_lowercase_names(self):
+        """Upper-case names give one row naming three; README, LICENSE.txt and skin windows pass."""
+        files = {**clean_files(), "README.md": "",
+                 "resources/skins/Default/720p/script-test-DialogInfo.xml": '<?xml version="1.0"?>\n<x/>\n',
+                 "resources/lib/Api.py": "", "resources/lib/Models/item.py": "", "resources/media/Logo.png": b"\x00",
+                 "resources/media/Back.png": b"\x00"}
+        rows = self.rows(files, "files.lowercase")
+        self.assertEqual(len(rows), 1)
+        self.assertIn("Upper-case letters in resources/lib/Api.py, resources/lib/Models/, resources/media/Back.png "
+                      "and 1 more", rows[0]["message"])
+
     def test_nested_addon(self):
         """A folder holding its own addon.xml."""
         files = {**clean_files(), "extra/addon.xml": "<addon/>"}

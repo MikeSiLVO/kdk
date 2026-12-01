@@ -76,6 +76,7 @@ RULES = {
     "files.empty-init": (HINT, "An empty __init__.py in the add-on's own code."),
     "files.text-format": (WARNING, "An XML file without a declaration, or XML or .txt with Windows line endings; a "
                                    "hint for a byte order mark or Windows line endings in other text files."),
+    "files.lowercase": (HINT, "File or folder names with upper-case letters; one row names the first few."),
     "lang.layout": (ERROR, "A language folder without resource.language. in its name."),
     "lang.base-folder": (ERROR, "Language files outside resources/language, where Kodi never reads them."),
     "lang.strings-xml": (ERROR, "A strings.xml, which Kodi no longer reads."),
