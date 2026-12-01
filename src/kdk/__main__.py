@@ -328,7 +328,7 @@ def main():
 
     parser = Parser(
         prog="kdk",
-        description="KDK - Kodi skin validation tool (CLI). Use kdk-gui for the GUI.",
+        description="KDK - Kodi skin and add-on validation tool (CLI). kdk-gui opens the GUI, which checks skins.",
     )
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
 

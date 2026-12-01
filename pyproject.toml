@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kdk"
 dynamic = ["version"]
-description = "Kodi skin validation tool - CLI and GUI"
+description = "Kodi skin and add-on validation tool - CLI, with a GUI for skins"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]

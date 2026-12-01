@@ -1,6 +1,6 @@
 # kdk
 
-Standalone Kodi skin validation tool. CLI and GUI.
+Standalone Kodi skin and add-on validation tool. The CLI checks both; the GUI checks skins.
 
 It runs the checks of the [KodiDevKit](https://github.com/MikeSiLVO/KodiDevKit) Sublime Text plugin,
 and its [validation guide](https://github.com/MikeSiLVO/KodiDevKit/blob/main/docs/validation.md)
@@ -141,6 +141,22 @@ with the comment's reason, and never counts as new.
 Exit code is `1` when head adds a finding, `2` when kdk could not finish, and `0` otherwise;
 `--exit-zero` gives `0` for any finished run. Runs from different kdk versions or Kodi releases
 are not compared.
+
+## Checking an add-on
+
+`kdk addon validate` checks a Python add-on folder against the Kodi repo's rules for xbmc/repo-scripts and xbmc/repo-plugins.
+
+```bash
+kdk addon validate --release omega /path/to/plugin.video.example
+kdk addon validate --release piers --index ~/kodi-index --json -o result.json .
+kdk addon rules                # Every add-on rule id with what it reports
+```
+
+`--release` is required: the Kodi repo branch the add-on is submitted to, one of `matrix`, `nexus`, `omega`, `piers` or `q`.
+
+`--index <folder>` adds the checks that compare with the Kodi repo, such as whether the version is higher than the copy already on the branch and whether each import exists there. The folder holds each branch's add-on list as `<branch>.xml.gz`, saved from `https://mirrors.kodi.tv/addons/<branch>/addons.xml.gz`. Without it those checks are skipped and the summary says so.
+
+`--json` (with `-o` to write a file), `--severity`, `--category`, `--strict`, `--exit-zero` and `--github` work as they do for `kdk validate`, with the same exit codes. Severities mean the same as for skins: an error blocks a submission, a warning is the reviewer's call, and a hint breaks nothing but may be a mistake.
 
 ## Packing and unpacking textures
 
