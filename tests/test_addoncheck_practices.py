@@ -310,6 +310,52 @@ class TestKodiFiles(AddonCase):
         self.assertEqual(self.kodi_rows(code(KEYMAP + "xbmcvfs.File(KM)\n")), [("main.py", 4, "warning")])
 
 
+ADVANCED = ("import xbmcgui\nimport xbmcvfs\nfrom xml.etree import ElementTree\n"
+            "AS = xbmcvfs.translatePath('special://profile/advancedsettings.xml')\n")
+
+
+class TestAdvancedSettings(AddonCase):
+    """The grading of advancedsettings.xml reads by the setting each looks up on the branch."""
+
+    def graded(self, body: str, release: str = "omega") -> list:
+        """Severity and message of each py.kodi-files row."""
+        return [(r["severity"], r["message"]) for r in self.rows(code(ADVANCED + body), "py.kodi-files",
+                                                                 release=release)]
+
+    def test_setting_kodi_still_reads(self):
+        """A setting only advancedsettings.xml sets is a hint."""
+        rows = self.graded("p = ElementTree.parse(AS).find('./video/playcountminimumpercent')\n")
+        self.assertEqual([r[0] for r in rows], ["hint"])
+        self.assertIn("Kodi has no API for video/playcountminimumpercent", rows[0][1])
+
+    def test_setting_moved_to_the_gui(self):
+        """A setting moved to the GUI warns and names the GUI id; where still read, it is a hint."""
+        body = "m = ElementTree.parse(AS).find('cache/memorysize')\n"
+        rows = self.graded(body)
+        self.assertEqual([r[0] for r in rows], ["warning"])
+        self.assertIn("ignores cache/memorysize in advancedsettings.xml; cache/memorysize is the setting "
+                      "filecache.memorysize", rows[0][1])
+        self.assertEqual([r[0] for r in self.graded(body, "nexus")], ["hint"])
+
+    def test_path_a_helper_is_given(self):
+        """A helper's find() is graded by the paths its callers pass it."""
+        rows = self.graded("def get(path):\n    return ElementTree.parse(AS).find(path)\nlevel = get('loglevel')\n")
+        self.assertIn("Kodi has no API for loglevel", rows[0][1])
+
+    def test_untold_and_database_login(self):
+        """A whole-file read warns it can't be told; a database section warns of its login."""
+        rows = self.graded("text = open(AS).read()\n")
+        self.assertEqual([r[0] for r in rows], ["warning"])
+        self.assertIn("can't tell which setting", rows[0][1])
+        rows = self.graded("db = ElementTree.parse(AS).find('videodatabase')\nhost = db.find('host')\n")
+        self.assertIn("database login", rows[0][1])
+
+    def test_confirmed_read(self):
+        """A yes/no dialog before the read lowers a warning to a hint."""
+        body = "if xbmcgui.Dialog().yesno('a', 'b'):\n    m = ElementTree.parse(AS).find('cache/memorysize')\n"
+        self.assertEqual([r[0] for r in self.graded(body)], ["hint"])
+
+
 class TestRiskyCode(AddonCase):
     """Calls to eval and exec, a set X-Forwarded-For header, and modules some systems lack."""
 

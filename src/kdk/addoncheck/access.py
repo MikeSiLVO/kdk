@@ -6,6 +6,7 @@ import ast
 import re
 from typing import Callable, NamedTuple, cast
 
+from . import advanced
 from .names import Names, file_names, module_file
 from .rules import ERROR, HINT, WARNING, finding
 from .submission import Submission
@@ -483,13 +484,17 @@ def _taint_parameters(call: ast.Call, functions: list, holds, tainted: set) -> N
 
 
 def _row(sub: Submission, rel: str, context: FileContext, source: Source, reached: list) -> dict:
-    """Row for a source reaching file calls, graded by the worst; at its string, else that call."""
+    """Row for a source's file calls, by worst call or setting read; at its string, else call."""
     graded = [(_severity(source.kind, writes, call, context), call, writes) for call, writes in reached]
     severity, call, writes = min(graded, key=lambda g: (-RANK[g[0]], g[1].lineno))
     label = context.names.call(call) or _spelled(call.func) or "a call"
     origin = f"{source.text}, which {source.via}," if source.via else source.text
     lead = f"{origin} {OWNERS[source.kind]}, and {label} on line {call.lineno} {'changes' if writes else 'reads'} it"
-    if source.kind == "database":
+    if source.kind == "kodi" and source.text.lower() == "advancedsettings.xml" and not any(w for _, w in reached):
+        severity, tail = advanced.grade(sub, rel)
+        if _confirmed(call, context):
+            severity = HINT
+    elif source.kind == "database":
         tail = "the Kodi repo does not allow opening Kodi's databases, which breaks with MySQL and schema changes; " \
                "use JSON-RPC"
     elif source.kind in ("addon", "required") and writes:
