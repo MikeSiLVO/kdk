@@ -32,6 +32,12 @@ class TestPluginCode(AddonCase):
         self.assertEqual(self.rules_of(plugin_files('m = 55\nxbmc.executebuiltin(f"Container.SetViewMode({m})")\n')),
                          ["plugin.view-mode"])
 
+    def test_sort_method(self):
+        """Container.SetSortMethod gets the view-mode error, named in the row; addSortMethod not."""
+        body = 'xbmc.executebuiltin("Container.SetSortMethod(1)")\nxbmcplugin.addSortMethod(1, 1)\n'
+        rows = self.rows(plugin_files("import xbmcplugin\n" + body), "plugin.", folder=PLUGIN)
+        self.assertEqual([(r["rule"], r["subject"]) for r in rows], [("plugin.view-mode", "Container.SetSortMethod")])
+
     def test_script_is_left_alone(self):
         """A script add-on may force a view or play directly."""
         files = {**clean_files(), "resources/lib/main.py": HEADER + 'xbmc.executebuiltin("Container.SetViewMode(5)")'

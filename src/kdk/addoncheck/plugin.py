@@ -1,4 +1,4 @@
-"""Checks of plugins only: forced view modes, direct playback, list items and interpreter reuse."""
+"""Checks of plugins only: forced views and sorts, direct playback, list items, invoker reuse."""
 
 from __future__ import annotations
 
@@ -10,7 +10,9 @@ from .rules import WARNING, finding
 from .submission import Submission
 
 PLUGIN_POINT = "xbmc.python.pluginsource"
-VIEW_MODE = re.compile(r"container\.setviewmode\b", re.IGNORECASE)
+VIEW_MODE = re.compile(r"container\.set(viewmode|sortmethod)\b", re.IGNORECASE)
+FORCED = {"viewmode": ("Container.SetViewMode", "view", "view ids differ per skin, and "),
+          "sortmethod": ("Container.SetSortMethod", "sort order", "")}
 
 
 def check(sub: Submission) -> list[dict]:
@@ -23,10 +25,14 @@ def check(sub: Submission) -> list[dict]:
     for rel, tree in sub.own_code().items():
         names = file_names(sub, rel)
         for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and VIEW_MODE.search(node.value):
-                rows.append(finding("plugin.view-mode", sub.abs(rel), node.lineno, "Container.SetViewMode",
-                                    "Container.SetViewMode overrides the view the user picked for this list; the "
-                                    "Kodi repo asks plugins to leave the view to the user, even behind a setting"))
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                forced = VIEW_MODE.search(node.value)
+                if forced:
+                    builtin, what, reason = FORCED[forced.group(1).lower()]
+                    rows.append(finding("plugin.view-mode", sub.abs(rel), node.lineno, builtin,
+                                        f"{builtin} overrides the {what} the user picked for this list; {reason}"
+                                        f"Kodi already remembers the {what} the user picks for each list, so the "
+                                        f"Kodi repo asks plugins to leave it to the user, even behind a setting"))
             elif isinstance(node, ast.Call):
                 called = names.call(node)
                 if called == "xbmc.Player.play":

@@ -158,7 +158,7 @@ RULES = {
     "api.notification-builtin": (HINT, "A Notification builtin where Dialog().notification() does the job."),
     "api.jsonrpc-schema": (ERROR, "A literal JSON-RPC call to a method or property the branch does not have."),
     "api.builtin-prefix": (ERROR, "A builtin written with an XBMC. prefix, which Kodi 19 and later do not run."),
-    "plugin.view-mode": (ERROR, "Container.SetViewMode in a plugin, even behind a setting."),
+    "plugin.view-mode": (ERROR, "Container.SetViewMode or SetSortMethod in a plugin, even behind a setting."),
     "plugin.player-play": (WARNING, "xbmc.Player().play() in a plugin."),
     "plugin.listitem-offscreen": (HINT, "A ListItem a plugin builds without offscreen=True; one row for all of "
                                         "them."),
