@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 import ast
+from typing import cast
+
+from .submission import Submission
+
+# modules that re-export Kodi's own under the same names
+SHIMS = {"kodi_six"}
 
 # Kodi methods whose result is an instance of another Kodi class
 RETURNS = {
@@ -19,7 +25,7 @@ RETURNS = {
 class Names:
     """Names one file binds: imported modules, classes and functions, and instances of classes."""
 
-    def __init__(self, tree: ast.AST):
+    def __init__(self, tree: ast.AST, star: dict[str, str] | None = None):
         # local name, or ".attr" for self.attr, to a dotted name; an instance ends in "()"
         self.bound: dict[str, str] = {}
         for node in ast.walk(tree):
@@ -30,7 +36,10 @@ class Names:
             elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
                 for alias in node.names:
                     if alias.name != "*":
-                        self.bound.setdefault(alias.asname or alias.name, f"{node.module}.{alias.name}")
+                        self.bound.setdefault(alias.asname or alias.name, alias.name if node.module in SHIMS
+                                              else f"{node.module}.{alias.name}")
+        for name, value in (star or {}).items():
+            self.bound.setdefault(name, value)
         # aliases of aliases settle over a few rounds
         for _ in range(3):
             for node in ast.walk(tree):
@@ -74,4 +83,40 @@ def _key(target: ast.AST) -> str | None:
         return target.id
     if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in ("self", "cls"):
         return "." + target.attr
+    return None
+
+
+def file_names(sub: Submission, rel: str) -> Names:
+    """Names one add-on file binds, star imports of its other files included; cached per run."""
+    cache = cast("dict[str, Names]", sub.shared.setdefault("names", {}))
+    if rel not in cache:
+        cache[rel] = Names(sub.trees()[rel], _star_bound(sub, rel, {rel}))
+    return cache[rel]
+
+
+def _star_bound(sub: Submission, rel: str, seen: set[str]) -> dict[str, str]:
+    """Public names the file's star imports of other add-on files bring in, theirs followed too."""
+    trees, bound = sub.trees(), {}
+    for node in ast.walk(trees[rel]):
+        if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names):
+            target = _module_file(trees, rel, node.module or "", node.level)
+            if target and target not in seen:
+                names = Names(trees[target], _star_bound(sub, target, seen | {target}))
+                bound.update({k: v for k, v in names.bound.items() if not k.startswith(("_", "."))})
+    return bound
+
+
+def _module_file(trees: dict[str, ast.Module], rel: str, module: str, level: int) -> str | None:
+    """File a from-import reads: by level, else the importer's folder, root or resources/lib."""
+    parts = rel.split("/")[:-1]
+    if level:
+        bases = ["/".join(parts[:len(parts) - level + 1])] if level - 1 <= len(parts) else []
+    else:
+        bases = ["/".join(parts), "", "resources/lib"]
+    stem = module.replace(".", "/")
+    for base in bases:
+        path = "/".join(p for p in (base, stem) if p)
+        for candidate in (f"{path}.py", f"{path}/__init__.py" if path else "__init__.py"):
+            if candidate in trees:
+                return candidate
     return None

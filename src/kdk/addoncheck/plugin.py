@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import re
 
-from .names import Names
+from .names import file_names
 from .rules import WARNING, finding
 from .submission import Submission
 
@@ -21,7 +21,7 @@ def check(sub: Submission) -> list[dict]:
     rows = _invoker_rows(sub)
     listitems = []
     for rel, tree in sub.own_code().items():
-        names = Names(tree)
+        names = file_names(sub, rel)
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and VIEW_MODE.search(node.value):
                 rows.append(finding("plugin.view-mode", sub.abs(rel), node.lineno, "Container.SetViewMode",

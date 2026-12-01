@@ -12,7 +12,7 @@ import xml.etree.ElementTree as StdET
 from lxml import etree as ET
 
 from ..libs.addon.addon import Addon
-from .names import Names
+from .names import Names, file_names
 from .releases import display, lower
 from .rules import HINT, WARNING, finding
 from .submission import PARSER, Submission
@@ -119,7 +119,7 @@ def check(sub: Submission) -> list[dict]:
     """Issue rows for the Kodi API use in the add-on's own Python and its settings actions."""
     rows = _settings_prefix_rows(sub)
     for rel, tree in sub.own_code().items():
-        names = Names(tree)
+        names = file_names(sub, rel)
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         reported = set()
         for node in ast.walk(tree):

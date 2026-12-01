@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from lxml import etree as ET
 
-from .names import Names
+from .names import Names, file_names
 from .releases import PACKAGED_PYTHON, python_level, python_reason
 from .rules import ERROR, HINT, finding
 from .submission import MODULE_NAMES, PARSER, Submission
@@ -92,7 +92,7 @@ def check(sub: Submission) -> list[dict]:
 
 def _file_rows(sub: Submission, rel: str, tree: ast.Module, stops: set[str]) -> list[dict]:
     """Rows for one file of the add-on's own code."""
-    names = Names(tree)
+    names = file_names(sub, rel)
     scope = FileScope(tree, names, _module_numbers(tree), stops)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     future = any(isinstance(n, ast.ImportFrom) and n.module == "__future__" and

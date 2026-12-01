@@ -11,7 +11,7 @@ from typing import NamedTuple, cast
 
 from lxml import etree as ET
 
-from .names import Names
+from .names import file_names
 from .rules import finding
 from .submission import PARSER, Submission
 from .translations import read, source_path
@@ -214,7 +214,7 @@ def _hardcoded_rows(sub: Submission) -> list[dict]:
     provider = (sub.root.get("provider-name") if sub.root is not None else "") or ""
     rows = []
     for rel, tree in sub.own_code().items():
-        names = Names(tree)
+        names = file_names(sub, rel)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue

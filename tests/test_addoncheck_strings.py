@@ -102,6 +102,13 @@ class TestHardcoded(AddonCase):
         self.assertEqual(sorted(r["subject"] for r in self.rows(code(body), "strings.hardcoded")),
                          ["Done", "Error", "Play now", "Something failed"])
 
+    def test_dialog_through_a_relative_star_import(self):
+        """A dialog made from xbmcgui brought in by a relative star import warns."""
+        files = {**clean_files(), "resources/lib/common.py": "import xbmcgui\n_private = 1\n",
+                 "resources/lib/main.py": "from .common import *\ndialog = xbmcgui.Dialog()\n"
+                                          "ok = dialog.ok('Error Fetching Stream', 'x')\n"}
+        self.assertEqual([r["subject"] for r in self.rows(files, "strings.hardcoded")], ["Error Fetching Stream"])
+
     def test_product_names(self):
         """The provider and a whole word of the add-on name pass as headings; other text warns."""
         body = 'xbmcgui.Dialog().yesno("WeTrakr", "Mark as unwatched?")\nxbmcgui.Dialog().ok("Someone", "Done")\n'

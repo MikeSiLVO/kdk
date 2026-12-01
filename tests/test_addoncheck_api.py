@@ -30,6 +30,14 @@ class TestTranslatePath(AddonCase):
                 "try:\n    t = xbmcvfs.translatePath\nexcept AttributeError:\n    t = xbmc.translatePath\n")
         self.assertEqual(self.rules(code(body), "py.translatepath"), [])
 
+    def test_kodi_six_and_star_import(self):
+        """The xbmc module from kodi_six or a star import of the add-on's own module is traced."""
+        files = {**clean_files(),
+                 "resources/lib/globals.py": "from kodi_six import xbmc\nP = xbmc.translatePath('special://home')\n",
+                 "resources/lib/main.py": "from resources.lib.globals import *\nQ = xbmc.translatePath('a')\n"}
+        self.assertEqual(sorted(r["file"].rsplit("/", 1)[-1] for r in self.rows(files, "py.translatepath")),
+                         ["globals.py", "main.py"])
+
 
 class TestRemoved(AddonCase):
     """Names and arguments that raise at run time."""
