@@ -107,10 +107,21 @@ class TestNamesAndParsing(AddonCase):
 
     def test_bad_xml_and_json(self):
         """Malformed XML and JSON each give a row at their line."""
-        files = {**clean_files(), "resources/bad.xml": "<a>\n<b></a>", "resources/bad.json": '{\n"a": }'}
+        files = {**clean_files(), "resources/bad.xml": '<?xml version="1.0"?>\n<a>\n<b></a>',
+                 "resources/bad.json": '{\n"a": }'}
         rows = self.rows(files, "files.")
         self.assertEqual(sorted((r["rule"], r["line"]) for r in rows), [("files.json-invalid", 2),
-                                                                        ("files.xml-invalid", 2)])
+                                                                        ("files.xml-invalid", 3)])
+
+    def test_text_format(self):
+        """XML without declaration or with CRLF warns; BOM or CRLF elsewhere hints, .po skipped."""
+        files = {**clean_files(), "resources/a.xml": "<a/>\n", "resources/b.xml": '<?xml version="1.0"?>\r\n<b/>\r\n',
+                 "resources/c.json": b'\xef\xbb\xbf{"a": 1}\r\n', "resources/d.xml": '<?xml version="1.0"?>\n<d/>\n',
+                 "resources/language/resource.language.en_gb/strings.po": "msgid \"\"\r\nmsgstr \"\"\r\n"}
+        rows = self.rows(files, "files.text")
+        self.assertEqual([(r["subject"], r["severity"]) for r in rows],
+                         [("resources/a.xml", "warning"), ("resources/b.xml", "warning"),
+                          ("resources/c.json", "hint")])
 
     def test_nested_addon(self):
         """A folder holding its own addon.xml."""

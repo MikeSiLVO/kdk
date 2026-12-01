@@ -93,7 +93,7 @@ class TestReport(AddonCase):
         """A fixed and a new finding between two add-on runs, with the add-on metadata on top."""
         base = self.payload({**clean_files(), "resources/bad.json": "{"})
         self.tmp_reset()
-        head = self.payload({**clean_files(), "resources/bad.xml": "<a>"})
+        head = self.payload({**clean_files(), "resources/bad.xml": '<?xml version="1.0"?>\n<a>'})
         self.assertIsNone(mismatch(base, head))
         result = compare(base, head)
         self.assertEqual((result["new"], result["fixed"], result["addon_id"]), (1, 1, "script.test"))

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import codecs
 import fnmatch
 import json
 import xml.etree.ElementTree as StdET
 from collections import defaultdict
 
 from ..libs.validation.repo import WHITELIST
-from .rules import finding
+from .rules import HINT, WARNING, finding
 from .submission import DEV_FOLDERS, Submission
 
 GIT_NAMES = {".git", ".github", ".gitignore", ".gitattributes", ".gitmodules", ".gitkeep", ".gitlab-ci.yml"}
@@ -49,7 +50,41 @@ def check(sub: Submission) -> list[dict]:
         rows += [finding("files.executable", sub.abs(rel), 0, rel,
                          f"{rel} is marked executable; Kodi add-ons ship no executables, clear the bit")
                  for rel, executable in sub.files.items() if executable]
-    return rows + _binary_rows(sub) + _name_rows(sub) + _parse_rows(sub) + _nested_rows(sub) + _init_rows(sub)
+    return rows + _binary_rows(sub) + _name_rows(sub) + _parse_rows(sub) + _nested_rows(sub) + _init_rows(sub) + \
+        _text_rows(sub, reported)
+
+
+def _text_rows(sub: Submission, reported: set[str]) -> list[dict]:
+    """Text files, .po aside, with a BOM or CRLF, and XML without a declaration; a row per file."""
+    rows = []
+    for rel in sorted(sub.files):
+        lower = rel.lower()
+        if rel in reported or sub.bundled(rel) or lower.endswith(".po"):
+            continue
+        try:
+            with open(sub.abs(rel), "rb") as f:
+                data = f.read()
+            data.decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if b"\x00" in data:
+            continue
+        faults, must = [], False
+        if data.startswith(codecs.BOM_UTF8):
+            faults.append("starts with a byte order mark")
+        if b"\r\n" in data:
+            faults.append("uses Windows line endings")
+            must = lower.endswith((".xml", ".txt"))
+        if lower.endswith(".xml") and not data.removeprefix(codecs.BOM_UTF8).startswith(b"<?xml"):
+            faults.append("does not open with an XML declaration")
+            must = True
+        if faults:
+            listed = ", ".join(faults[:-1]) + " and " + faults[-1] if len(faults) > 1 else faults[0]
+            rows.append(finding("files.text-format", sub.abs(rel), 0, rel,
+                                f"{rel} {listed}; the Kodi repo asks for text files without a byte order mark and "
+                                f"with Unix line endings, and XML files that open with <?xml ...?>",
+                                WARNING if must else HINT))
+    return rows
 
 
 def _init_rows(sub: Submission) -> list[dict]:
