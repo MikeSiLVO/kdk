@@ -38,6 +38,15 @@ class TestTranslatePath(AddonCase):
         self.assertEqual(sorted(r["file"].rsplit("/", 1)[-1] for r in self.rows(files, "py.translatepath")),
                          ["globals.py", "main.py"])
 
+    def test_star_import_cycle(self):
+        """Files that all star-import each other each see a name the first one binds."""
+        files = clean_files()
+        for i in range(12):
+            others = "".join(f"from resources.lib.m{j} import *\n" for j in range(12) if j != i)
+            first = "from kodi_six import xbmc\n" if i == 0 else ""
+            files[f"resources/lib/m{i}.py"] = first + others + "P = xbmc.translatePath('a')\n"
+        self.assertEqual(len(self.rows(files, "py.translatepath")), 12)
+
 
 class TestRemoved(AddonCase):
     """Names and arguments that raise at run time."""

@@ -90,20 +90,41 @@ def file_names(sub: Submission, rel: str) -> Names:
     """Names one add-on file binds, star imports of its other files included; cached per run."""
     cache = cast("dict[str, Names]", sub.shared.setdefault("names", {}))
     if rel not in cache:
-        cache[rel] = Names(sub.trees()[rel], _star_bound(sub, rel, {rel}))
+        cache[rel] = Names(sub.trees()[rel], _star_bound(sub, rel))
     return cache[rel]
 
 
-def _star_bound(sub: Submission, rel: str, seen: set[str]) -> dict[str, str]:
-    """Public names the file's star imports of other add-on files bring in, theirs followed too."""
-    trees, bound = sub.trees(), {}
-    for node in ast.walk(trees[rel]):
-        if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names):
-            target = _module_file(trees, rel, node.module or "", node.level)
-            if target and target not in seen:
-                names = Names(trees[target], _star_bound(sub, target, seen | {target}))
-                bound.update({k: v for k, v in names.bound.items() if not k.startswith(("_", "."))})
+def _star_bound(sub: Submission, rel: str) -> dict[str, str]:
+    """Public names of every add-on file the star imports reach, directly or through others."""
+    bound: dict[str, str] = {}
+    seen, queue = {rel}, list(_star_targets(sub, rel))
+    while queue:
+        target = queue.pop(0)
+        if target not in seen:
+            seen.add(target)
+            for name, value in _own_public(sub, target).items():
+                bound.setdefault(name, value)
+            queue += _star_targets(sub, target)
     return bound
+
+
+def _star_targets(sub: Submission, rel: str) -> list[str]:
+    """Add-on files the file star-imports, cached per run."""
+    done = cast("dict[str, list[str]]", sub.shared.setdefault("stars", {}))
+    if rel not in done:
+        trees = sub.trees()
+        done[rel] = [target for node in ast.walk(trees[rel]) if isinstance(node, ast.ImportFrom) and
+                     any(alias.name == "*" for alias in node.names)
+                     for target in [_module_file(trees, rel, node.module or "", node.level)] if target]
+    return done[rel]
+
+
+def _own_public(sub: Submission, rel: str) -> dict[str, str]:
+    """Public names the file binds itself, star imports aside, cached per run."""
+    done = cast("dict[str, dict[str, str]]", sub.shared.setdefault("public", {}))
+    if rel not in done:
+        done[rel] = {k: v for k, v in Names(sub.trees()[rel]).bound.items() if not k.startswith(("_", "."))}
+    return done[rel]
 
 
 def _module_file(trees: dict[str, ast.Module], rel: str, module: str, level: int) -> str | None:
