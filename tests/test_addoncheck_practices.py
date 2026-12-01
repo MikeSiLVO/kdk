@@ -135,7 +135,7 @@ class TestHabits(AddonCase):
                 "r = 'special://profile/addon_data/script.test/cache'\nopen(r, 'w')\ndb = 'MyVideos131.db'\n")
         self.assertEqual(sorted((r["rule"], r["severity"]) for r in self.rows(code(body), "py.")),
                          [("py.absolute-path", "warning"), ("py.addon-own-id", "hint"),
-                          ("py.kodi-files", "hint"), ("py.kodi-files", "warning")])
+                          ("py.kodi-files", "error"), ("py.kodi-files", "hint")])
 
     def test_web_routes_are_not_paths(self):
         """Routes joined to an address, with a query or sent to an own method pass."""
@@ -154,15 +154,16 @@ class TestHabits(AddonCase):
                  "lib/foo/__init__.py": "import xbmcaddon\nv = xbmcaddon.Addon(id='script.module.foo')\n"}
         self.assertEqual(self.rules(files, "py.addon-own-id"), [])
 
-    def test_kodi_files_only_when_written(self):
-        """Reading advancedsettings.xml or logging its name gives nothing; writing a keymap does."""
+    def test_kodi_files_read_and_written(self):
+        """Reading advancedsettings.xml warns and writing a keymap errors; a logged name passes."""
         body = ("import xbmc\nimport xbmcvfs\nfrom xml.etree import ElementTree\n"
                 "PATHS = ('special://profile/advancedsettings.xml', 'special://masterprofile/advancedsettings.xml')\n"
                 "for name in PATHS:\n    root = ElementTree.parse(xbmcvfs.translatePath(name))\n"
                 "xbmc.log('Found and parsed advancedsettings.xml')\n"
                 "KEYMAP = 'special://profile/keymaps/mine.xml'\nf = xbmcvfs.File(KEYMAP, 'w')\n")
         rows = self.rows(code(body), "py.kodi-files")
-        self.assertEqual([(r["line"], r["subject"]) for r in rows], [(8, "special://profile/keymaps")])
+        self.assertEqual([(r["line"], r["subject"], r["severity"]) for r in rows],
+                         [(4, "advancedsettings.xml", "warning"), (8, "special://profile/keymaps", "error")])
 
     def test_kodi_files_parsed_and_other_scopes(self):
         """A parsed tree and another function's same name carry no path; a joined dirname does."""
@@ -189,13 +190,92 @@ class TestHabits(AddonCase):
                 f"class L:\n    E = {km}\n    def save(self, E='x'):\n        xbmcvfs.delete(E)\n"
                 "import shutil\ndef copy(dst, src):\n    open(dst, 'w')\n"
                 "shutil.copy('special://profile/advancedsettings.xml', '/x/b.xml')\n")
-        self.assertEqual(sorted(r["line"] for r in self.rows(code(body), "py.kodi-files")), [6, 9, 12, 17])
+        self.assertEqual(sorted(r["line"] for r in self.rows(code(body), "py.kodi-files")), [6, 9, 12, 17, 26])
 
     def test_timeouts_and_strptime(self):
         """Requests without a timeout, also on a session, and strptime are hints."""
         body = ("import requests\nfrom datetime import datetime\nrequests.get('u')\nrequests.get('u', timeout=5)\n"
                 "s = requests.Session()\ns.post('u')\nd = datetime.strptime('2020', '%Y')\n")
         self.assertEqual(self.rules(code(body), "py."), ["py.requests-timeout", "py.requests-timeout", "py.strptime"])
+
+
+KEYMAP = "import xbmcaddon\nimport xbmcgui\nimport xbmcvfs\nKM = 'special://profile/keymaps/mine.xml'\n"
+
+
+class TestKodiFiles(AddonCase):
+    """Kodi's databases, Kodi's own files and other add-ons' files the code opens or changes."""
+
+    def kodi_rows(self, files: dict) -> list:
+        """File name, line and severity of each py.kodi-files row."""
+        return [(r["file"].rsplit("/", 1)[-1], r["line"], r["severity"]) for r in self.rows(files, "py.kodi-files")]
+
+    def test_database_any_access(self):
+        """A file in the database folder, read or checked, is an error; a bare mention is a hint."""
+        body = ("import os\nimport sqlite3\nimport xbmcvfs\n"
+                "DB = xbmcvfs.translatePath('special://masterprofile/Database')\n"
+                "con = sqlite3.connect(os.path.join(DB, 'plex.db'))\n"
+                "ok = xbmcvfs.exists('special://userdata/Database/MyVideos131.db')\n"
+                "NOTE = 'special://database'\n")
+        self.assertEqual(self.kodi_rows(code(body)), [("main.py", 7, "hint"), ("main.py", 4, "error"),
+                                                      ("main.py", 6, "error")])
+
+    def test_database_through_another_file(self):
+        """A folder another file's function returns reaches sqlite3 here; that file's hint goes."""
+        paths = "import xbmcvfs\n_DB = 'special://database'\ndef folder():\n    return xbmcvfs.translatePath(_DB)\n"
+        maps = ("import os\nimport sqlite3\nfrom resources.lib.paths import folder\ndef read():\n"
+                "    return sqlite3.connect(os.path.join(folder(), 'plex.db'))\n")
+        files = {**clean_files(), "resources/lib/paths.py": paths, "resources/lib/maps.py": maps}
+        self.assertEqual(self.kodi_rows(files), [("maps.py", 5, "error")])
+        files["resources/lib/maps.py"] = "from resources.lib.paths import folder\nNAME = folder().lower()\n"
+        self.assertEqual(self.kodi_rows(files), [("paths.py", 2, "hint")])
+
+    def test_path_from_a_star_import(self):
+        """A keymap path a star import brings in is followed to the call that deletes it."""
+        files = {**clean_files(), "resources/lib/consts.py": "KM = 'special://profile/keymaps'\n",
+                 "resources/lib/main.py": "from .consts import *\nimport xbmcvfs\nxbmcvfs.delete(KM + '/x.xml')\n"}
+        self.assertEqual(self.kodi_rows(files), [("main.py", 3, "error")])
+
+    def test_other_addon_files(self):
+        """Changing another add-on's files is an error even when asked; reading them warns."""
+        body = ("import xbmcgui\nimport xbmcvfs\nif xbmcgui.Dialog().yesno('a', 'b'):\n"
+                "    xbmcvfs.delete('special://profile/addon_data/plugin.video.other/cache.db')\n"
+                "ok = xbmcvfs.exists('special://home/addons/plugin.video.other/')\n")
+        self.assertEqual(self.kodi_rows(code(body)), [("main.py", 4, "error"), ("main.py", 5, "warning")])
+
+    def test_required_addon_files(self):
+        """Reading a required add-on's files gives no row; changing them is still an error."""
+        imports = '    <import addon="xbmc.python" version="3.0.0"/>\n    <import addon="resource.images.x" version="1.0.0"/>'
+        body = ("import xbmcvfs\nok = xbmcvfs.exists('special://home/addons/resource.images.x/resources/a.png')\n"
+                "xbmcvfs.delete('special://profile/addon_data/resource.images.x/cache')\n")
+        files = {**code(body), "addon.xml": addon_xml(imports=imports)}
+        self.assertEqual(self.kodi_rows(files), [("main.py", 3, "error")])
+
+    def test_yesno_guard(self):
+        """A keymap written under a yes/no answer warns; a read under one is a hint."""
+        body = KEYMAP + "if xbmcgui.Dialog().yesno('Keymap', 'Write it?'):\n    xbmcvfs.File(KM, 'w')\n"
+        self.assertEqual(self.kodi_rows(code(body)), [("main.py", 4, "warning")])
+        body = KEYMAP + "answer = xbmcgui.Dialog().yesno('Keymap', 'Read it?')\nif answer:\n    xbmcvfs.File(KM)\n"
+        self.assertEqual(self.kodi_rows(code(body)), [("main.py", 4, "hint")])
+
+    def test_setting_guard(self):
+        """A write warns under a setting test, or after an early return on a name holding one."""
+        body = (KEYMAP + "ADDON = xbmcaddon.Addon()\ndef save():\n    enabled = ADDON.getSettingBool('keymap')\n"
+                "    if not enabled:\n        return\n    xbmcvfs.File(KM, 'w')\n")
+        self.assertEqual(self.kodi_rows(code(body)), [("main.py", 4, "warning")])
+        body = KEYMAP + "if xbmcaddon.Addon().getSettings().getBool('keymap'):\n    xbmcvfs.delete(KM)\n"
+        self.assertEqual(self.kodi_rows(code(body)), [("main.py", 4, "warning")])
+
+    def test_guard_in_the_caller(self):
+        """A write in a helper every caller guards warns; one unguarded caller makes it an error."""
+        body = (KEYMAP + "def save():\n    xbmcvfs.File(KM, 'w')\n"
+                "def run():\n    if xbmcgui.Dialog().yesno('Keymap', 'Write it?'):\n        save()\n")
+        self.assertEqual(self.kodi_rows(code(body)), [("main.py", 4, "warning")])
+        self.assertEqual(self.kodi_rows(code(body + "save()\n")), [("main.py", 4, "error")])
+
+    def test_no_guard(self):
+        """A keymap written with no confirmation is an error, and a read warns."""
+        self.assertEqual(self.kodi_rows(code(KEYMAP + "xbmcvfs.File(KM, 'w')\n")), [("main.py", 4, "error")])
+        self.assertEqual(self.kodi_rows(code(KEYMAP + "xbmcvfs.File(KM)\n")), [("main.py", 4, "warning")])
 
 
 class TestRiskyCode(AddonCase):

@@ -115,7 +115,7 @@ def _star_targets(sub: Submission, rel: str) -> list[str]:
         trees = sub.trees()
         done[rel] = [target for node in ast.walk(trees[rel]) if isinstance(node, ast.ImportFrom) and
                      any(alias.name == "*" for alias in node.names)
-                     for target in [_module_file(trees, rel, node.module or "", node.level)] if target]
+                     for target in [module_file(trees, rel, node.module or "", node.level)] if target]
     return done[rel]
 
 
@@ -127,13 +127,13 @@ def _own_public(sub: Submission, rel: str) -> dict[str, str]:
     return done[rel]
 
 
-def _module_file(trees: dict[str, ast.Module], rel: str, module: str, level: int) -> str | None:
-    """File a from-import reads: by level, else the importer's folder, root or resources/lib."""
+def module_file(trees: dict[str, ast.Module], rel: str, module: str, level: int) -> str | None:
+    """File an import reads: by level, else the importer's folder, root, resources/lib or lib."""
     parts = rel.split("/")[:-1]
     if level:
         bases = ["/".join(parts[:len(parts) - level + 1])] if level - 1 <= len(parts) else []
     else:
-        bases = ["/".join(parts), "", "resources/lib"]
+        bases = ["/".join(parts), "", "resources/lib", "lib"]
     stem = module.replace(".", "/")
     for base in bases:
         path = "/".join(p for p in (base, stem) if p)
