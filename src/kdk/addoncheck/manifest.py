@@ -14,7 +14,7 @@ from lxml.etree import XMLSchema
 from ..libs.validation.repo import VERSION, _plain_schema_error
 from . import versions
 from .packaging.version import Version
-from .releases import BRANCHES, CORE, display, higher, possessive
+from .releases import BRANCHES, CORE, display, higher
 from .rules import WARNING, finding
 from .submission import METADATA_POINTS, Submission
 
@@ -109,8 +109,8 @@ def _version_rows(sub: Submission, root) -> list[dict]:
                        if versions.parse(sub.index.highest(b, sub.addon_id)) == held_parsed), sub.release)
         name = display(source)
         rows.append(finding("addon.version-not-higher", sub.xml_path, root.sourceline, source,
-                            f"{name} already holds version {held}, not below this {version}, so users on {name} "
-                            f"never get this update" if source == sub.release else
+                            f"{name} already holds version {held}, not below this {version}, so its users never "
+                            f"get this update" if source == sub.release else
                             f"{name} already holds version {held}, which {display(sub.release)} users get through "
                             f"fallback; this copy needs a version above {held} to replace it"))
     for branch in higher(sub.release):
@@ -123,18 +123,17 @@ def _version_rows(sub: Submission, root) -> list[dict]:
         own = sub.index.own_copy(branch)
         if own is None:
             sub.notices.append(f"No copies.json entry for {name}, so addon.version-above-newer did not compare "
-                               f"with {name}")
+                               f"with it")
         if not own:
             continue
         if _core_rises(sub, root, branch):
             rows.append(finding("addon.version-above-newer", sub.xml_path, root.sourceline, branch,
                                 f"{name} holds version {held}, not above this {version}, and a core import this "
-                                f"build uses is too old for {name}, so users moving to {name} will not get "
-                                f"the update"))
+                                f"build uses is too old for it, so users moving there will not get the update"))
         else:
             rows.append(finding("addon.version-above-newer", sub.xml_path, root.sourceline, branch,
-                                f"{name} holds version {held}, not above this {version}, so users on {name} "
-                                f"can be offered this build instead of {possessive(branch)} own", WARNING))
+                                f"{name} holds version {held}, not above this {version}, so its users can be "
+                                f"offered this build instead of its own", WARNING))
     return rows
 
 

@@ -51,7 +51,7 @@ class TestCore(AddonCase):
         """A message names Q by its number as well as its letter."""
         files = with_import('<import addon="xbmc.gui" version="5.20.0"/>')
         message = self.rows(files, "deps.abi", release="q")[0]["message"]
-        self.assertIn("which Kodi 23 (Q)'s first release ships", message)
+        self.assertIn("which the first release of Kodi 23 (Q) ships", message)
 
     def test_core_without_version(self):
         """A core import without a version is an error."""

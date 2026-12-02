@@ -94,7 +94,7 @@ def _prefix_row(sub: Submission, rel: str, line: int, text: str) -> list[dict]:
         return []
     written = found.group(0).strip()
     return [finding("api.builtin-prefix", sub.abs(rel), line, written,
-                    f"{written} is an unknown builtin from Kodi 19 on, so nothing runs; drop the XBMC. prefix "
+                    f"{written} is an unknown builtin from Kodi 19 (Matrix) on, so nothing runs; drop the XBMC. prefix "
                     f"and write {found.group(1)}")]
 
 
@@ -224,9 +224,10 @@ def _name_rows(sub: Submission, rel: str, node, name: str | None, parents: dict,
     if name == "xbmc.translatePath" and not _translatepath_fallback(node, parents):
         severity = WARNING if sub.release == "matrix" else None
         return [finding("py.translatepath", path, line, name,
-                        "xbmc.translatePath is gone from Kodi 20 and raises AttributeError there; use "
+                        "xbmc.translatePath is gone from Kodi 20 (Nexus) and raises AttributeError there; use "
                         "xbmcvfs.translatePath" if severity is None else
-                        "xbmc.translatePath is deprecated and gone from Kodi 20; use xbmcvfs.translatePath", severity)]
+                        "xbmc.translatePath is deprecated and gone from Kodi 20 (Nexus); use xbmcvfs.translatePath",
+                        severity)]
     if name in REMOVED:
         return [finding("py.removed-api", path, line, name,
                         f"{name} no longer exists and raises at run time; {REMOVED[name]}")]

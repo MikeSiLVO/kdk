@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from . import versions
 from .packaging.version import Version
-from .releases import BRANCHES, CORE, display, possessive
+from .releases import BRANCHES, CORE, display
 from .rules import WARNING, finding
 from .submission import Submission
 
@@ -103,7 +103,7 @@ def _core_rows(sub: Submission, node, addon: str, version: str | None) -> list[d
     elif needed > ceiling:
         rows.append(finding("deps.abi-above-branch", sub.xml_path, node.sourceline, addon,
                             f"{addon} {node.get('minversion') or version} is above {abi.ceiling}, which "
-                            f"{possessive(sub.release)} first release ships, so the add-on cannot install there"))
+                            f"the first release of {display(sub.release)} ships, so the add-on cannot install there"))
     elif parsed < advised <= ceiling:
         rows.append(finding("deps.not-advised", sub.xml_path, node.sourceline, addon,
                             f"The Kodi repo advises {addon} {abi.advised} for {display(sub.release)}; {version} "

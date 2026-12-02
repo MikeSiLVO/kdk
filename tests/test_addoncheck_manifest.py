@@ -44,7 +44,8 @@ class TestVersion(AddonCase):
         self.write_index("omega", index_entry("script.test", "1.0.0"))
         rows = self.rows(clean_files(), "addon.version-not-higher")
         self.assertEqual([r["subject"] for r in rows], ["omega"])
-        self.assertIn("users on Omega never get this update", rows[0]["message"])
+        self.assertIn("Kodi 21 (Omega) already holds version 1.0.0", rows[0]["message"])
+        self.assertIn("so its users never get this update", rows[0]["message"])
 
     def test_not_higher_than_a_fallback_copy(self):
         """Below leia's copy, which omega's list carries: one row naming leia and the fallback."""
@@ -52,7 +53,8 @@ class TestVersion(AddonCase):
         self.write_index("omega", index_entry("script.test", "1.0.0"), index_entry("script.test", "2.0.0"))
         rows = self.rows(clean_files(), "addon.version-not-higher")
         self.assertEqual([r["subject"] for r in rows], ["leia"])
-        self.assertIn("which Omega users get through fallback", rows[0]["message"])
+        self.assertIn("Kodi 18 (Leia) already holds version 2.0.0, which Kodi 21 (Omega) users get through "
+                      "fallback", rows[0]["message"])
 
     def test_beta_counts_below_its_release(self):
         """1.0.0~beta1 on the branch is below 1.0.0."""

@@ -10,10 +10,8 @@ BRANCHES = ("gotham", "helix", "isengard", "jarvis", "krypton", "leia", "matrix"
 # branches a submission can target and this package checks
 TARGETS = BRANCHES[BRANCHES.index("matrix"):]
 
-MAJORS = {"matrix": 19, "nexus": 20, "omega": 21, "piers": 22, "q": 23}
-
-# a one-letter codename reads as nothing in a message
-NAMES = {"q": "Kodi 23 (Q)"}
+MAJORS = {"gotham": 13, "helix": 14, "isengard": 15, "jarvis": 16, "krypton": 17, "leia": 18, "matrix": 19,
+          "nexus": 20, "omega": 21, "piers": 22, "q": 23}
 
 PYTHON_FLOOR = (3, 8)
 
@@ -40,8 +38,8 @@ def python_reason(branch: str, needed: tuple[int, int]) -> str:
     packaged = PACKAGED_PYTHON[branch]
     if needed <= packaged:
         older = ", ".join(f"{name} has {v[0]}.{v[1]}" for name, v in LTS_PYTHON if v < needed)
-        return f"it breaks only source builds of Kodi {MAJORS[branch]} on older LTS distros ({older})"
-    return f"packaged builds of Kodi {MAJORS[branch]} start at Python {packaged[0]}.{packaged[1]}"
+        return f"it breaks only source builds of {display(branch)} on older LTS distros ({older})"
+    return f"packaged builds of {display(branch)} start at Python {packaged[0]}.{packaged[1]}"
 
 
 class Abi(NamedTuple):
@@ -90,14 +88,8 @@ CORE = {
 
 
 def display(branch: str) -> str:
-    """The branch as messages name it, such as Piers or Kodi 23 (Q)."""
-    return NAMES.get(branch, branch.capitalize())
-
-
-def possessive(branch: str) -> str:
-    """The branch's possessive as messages write it, such as Piers' or Omega's."""
-    name = display(branch)
-    return name + ("'" if name.endswith("s") else "'s")
+    """The branch as messages name it, such as Kodi 22 (Piers) or Kodi 23 (Q)."""
+    return f"Kodi {MAJORS[branch]} ({branch.capitalize()})"
 
 
 def lower(branch: str) -> tuple[str, ...]:
