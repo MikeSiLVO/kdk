@@ -124,14 +124,15 @@ RULES = {
     "art.no-fanart": (WARNING, "No fanart."),
     "art.screenshot-unlisted": (HINT, "A screenshot image <assets> does not list."),
     "py.syntax": (ERROR, "A Python file that is not UTF-8 or does not parse on the branch's oldest Python; on "
-                         "piers and q a hint for 3.10 to 3.13 syntax."),
+                         "Kodi 22 (Piers) and Kodi 23 (Q), a hint for 3.10 to 3.13 syntax."),
     "py.entrypoint-complex": (WARNING, "An entry point with 15 or more logical lines."),
     "py.annotations-floor": (ERROR, "An annotation evaluated at import using list[...] or X | Y, or a union in "
-                                    "isinstance; on piers and q list[...] passes and X | Y is a hint."),
-    "py.stdlib-floor": (WARNING, "A standard library name newer than Python 3.8, unguarded; on piers and q 3.9 "
-                                 "names pass, 3.10 to 3.13 hint, newer ones are errors."),
-    "py.translatepath": (ERROR, "xbmc.translatePath, gone from Kodi 20; a warning on matrix, where it is "
-                                "deprecated."),
+                                    "isinstance; on Kodi 22 (Piers) and Kodi 23 (Q), list[...] passes and X | Y "
+                                    "is a hint."),
+    "py.stdlib-floor": (WARNING, "A standard library name newer than Python 3.8, unguarded; on Kodi 22 "
+                                 "(Piers) and Kodi 23 (Q), 3.9 names pass, 3.10 to 3.13 hint, newer ones are errors."),
+    "py.translatepath": (ERROR, "xbmc.translatePath, gone from Kodi 20 (Nexus); a warning on Kodi 19 "
+                                "(Matrix), where it is deprecated."),
     "py.removed-api": (ERROR, "A Kodi Python name or argument removed, which raises at run time."),
     "py.deprecated-logged": (WARNING, "A Kodi Python name that logs a deprecation warning on every call."),
     "py.deprecated-doc": (HINT, "A Kodi Python name deprecated in Kodi's documentation."),
@@ -163,7 +164,8 @@ RULES = {
     "api.inputstreamaddon": (WARNING, "The inputstreamaddon property, which logs a deprecation on every play."),
     "api.notification-builtin": (HINT, "A Notification builtin where Dialog().notification() does the job."),
     "api.jsonrpc-schema": (ERROR, "A literal JSON-RPC call to a method or property the branch does not have."),
-    "api.builtin-prefix": (ERROR, "A builtin written with an XBMC. prefix, which Kodi 19 and later do not run."),
+    "api.builtin-prefix": (ERROR, "A builtin written with an XBMC. prefix, which Kodi 19 (Matrix) and later do not "
+                                  "run."),
     "api.install-addon": (WARNING, "An InstallAddon builtin, which installs another add-on."),
     "api.log-info": (HINT, "xbmc.log at LOGINFO where the Kodi repo asks for LOGDEBUG; one row per add-on."),
     "plugin.view-mode": (ERROR, "Container.SetViewMode or SetSortMethod in a plugin, even behind a setting."),
