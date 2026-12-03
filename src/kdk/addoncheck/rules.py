@@ -97,7 +97,7 @@ RULES = {
     "lang.outdated": (WARNING, "A translation of an older English text, which Kodi replaces with the English."),
     "lang.placeholders": (ERROR, "A translation whose format placeholders differ from its msgid's; a warning for "
                                  "label tags and line breaks."),
-    "lang.en-gb-msgstr": (WARNING, "An en_gb msgstr that differs from its msgid, which Kodi never shows."),
+    "lang.en-gb-msgstr": (ERROR, "An en_gb msgstr that differs from its msgid, which Kodi never shows."),
     "lang.metadata-mismatch": (HINT, "An en_gb Addon Summary, Description or Disclaimer unlike addon.xml's text."),
     "strings.missing-id": (ERROR, "A string id the add-on reads that its en_gb strings.po does not define."),
     "strings.core-lookup": (WARNING, "An own string id read where Kodi looks only in its own and the skin's "

@@ -66,9 +66,10 @@ class TestSource(AddonCase):
     """The en_gb file on its own and against addon.xml."""
 
     def test_en_gb_msgstr(self):
-        """An en_gb msgstr unlike its msgid warns."""
+        """An en_gb msgstr unlike its msgid is an error."""
         files = {**clean_files(), EN_GB: PO_HEADER + entry(32000, "Hello", "Hi there")}
-        self.assertEqual(self.rules(files, "lang.en-gb"), ["lang.en-gb-msgstr"])
+        self.assertEqual([(r["rule"], r["severity"]) for r in self.rows(files, "lang.en-gb")],
+                         [("lang.en-gb-msgstr", "error")])
 
     def test_metadata_mismatch(self):
         """An Addon Summary entry unlike addon.xml's summary is a hint; the same text is not."""
