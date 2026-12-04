@@ -82,6 +82,22 @@ class TestDeprecated(AddonCase):
         self.assertEqual(len(self.rows(code(body), "py.deprecated-logged")), 3)
         self.assertEqual(self.rules(code(body), "py.deprecated-logged", release="matrix"), [])
 
+    def test_setinfo_quiet_keys(self):
+        """setInfo with only keys its type reads quietly, or an empty dict, is left alone."""
+        quiet = ("li.setInfo('music', {'size': 5})\nli.setInfo('Video', {'Count': 1, 'overlay': 2})\n"
+                 "li.setInfo(type='pictures', infoLabels={'title': 'a', 'picturepath': 'b'})\n"
+                 "li.setInfo('game', {})\nli.setInfo(kind, {})\n")
+        self.assertEqual(self.rules(code("li = xbmcgui.ListItem('a')\n" + quiet), "py.deprecated-logged"), [])
+
+    def test_setinfo_warning_keys(self):
+        """Other keys, game keys, a variable type with keys, a non-literal dict or no call warns."""
+        for call in ("li.setInfo('music', {'size': 5, 'title': 'x'})", "li.setInfo('music', {'overlay': 1})",
+                     "li.setInfo('game', {'title': 'x'})", "li.setInfo(kind, {'size': 1})",
+                     "li.setInfo('video', labels)", "li.setInfo('video', {**labels})", "f = li.setInfo"):
+            rows = self.rows(code(f"li = xbmcgui.ListItem('a')\n{call}\n"), "py.deprecated-logged")
+            self.assertEqual(len(rows), 1, call)
+            self.assertIn("for any key but count, size and date", rows[0]["message"])
+
     def test_fanart_from_piers_on(self):
         """ListItem.setAvailableFanart warns on piers and q only."""
         files = code("li = xbmcgui.ListItem('a')\nli.setAvailableFanart([])\n")

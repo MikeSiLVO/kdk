@@ -50,6 +50,13 @@ LOGGED = {
     "xbmc.InfoTagMusic.getLastPlayed": "getLastPlayedAsW3C()",
 }
 LOGGED_PIERS = {"xbmcgui.ListItem.setAvailableFanart": "InfoTagVideo.setAvailableFanart()"}
+# setInfo keys each type reads without the deprecation warning; game warns on any key
+SETINFO_QUIET = {
+    "video": {"count", "size", "overlay", "date"},
+    "music": {"count", "size", "date"},
+    "pictures": {"count", "size", "title", "picturepath", "date"},
+    "game": set(),
+}
 RESUME_KEYS = {"resumetime", "totaltime"}
 VALUE_ONLY = {
     *(f"xbmc.{name}" for name in ("getCondVisibility", "getInfoLabel", "getInfoImage", "getRegion", "getSkinDir",
@@ -234,12 +241,40 @@ def _name_rows(sub: Submission, rel: str, node, name: str | None, parents: dict,
     if sub.release == "matrix":
         return []
     logged = LOGGED.get(name) or (LOGGED_PIERS.get(name) if sub.release not in lower("piers") else None)
+    if name == "xbmcgui.ListItem.setInfo":
+        if _setinfo_quiet(node, parents):
+            return []
+        return [finding("py.deprecated-logged", path, line, name,
+                        f"{name} logs a deprecation warning for any key but count, size and date, plus "
+                        f"overlay for video and title and picturepath for pictures, and for any key at all "
+                        f"on game items; use {logged}")]
     if logged:
         return [finding("py.deprecated-logged", path, line, name,
                         f"{name} logs a deprecation warning on every call; use {logged}")]
     if name in DOCUMENTED:
         return [finding("py.deprecated-doc", path, line, name, f"{name} is deprecated; use {DOCUMENTED[name]}")]
     return []
+
+
+def _setinfo_quiet(node, parents: dict) -> bool:
+    """True when setInfo's literal dict is empty or holds only keys its type reads quietly."""
+    call = parents.get(node)
+    if not isinstance(call, ast.Call) or call.func is not node:
+        return False
+    given = {k.arg: k.value for k in call.keywords if k.arg}
+    kind = call.args[0] if call.args else given.get("type")
+    labels = call.args[1] if len(call.args) > 1 else given.get("infoLabels")
+    if not isinstance(labels, ast.Dict):
+        return False
+    keys = [k.value.lower() for k in labels.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+    if len(keys) != len(labels.keys):
+        return False
+    if not keys:
+        return True
+    if not (isinstance(kind, ast.Constant) and isinstance(kind.value, str)):
+        return False
+    quiet = SETINFO_QUIET.get(kind.value.lower())
+    return quiet is not None and set(keys) <= quiet
 
 
 def _translatepath_fallback(node, parents: dict) -> bool:
