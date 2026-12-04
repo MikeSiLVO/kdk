@@ -65,7 +65,7 @@ def test_summary_names_the_release_and_every_notice(tmp_path):
     """The terminal summary says which release was checked and what weakened the run."""
     proc = _process("validate", "--quiet", "--isolated", "--release", "piers", "--kodi-path", str(tmp_path),
                     str(SKIN))
-    assert "Kodi Piers" in proc.stdout
+    assert "Kodi 22 (Piers)" in proc.stdout
     assert f"No system/colors.xml in {tmp_path}, core colors come from the bundled copy" in proc.stdout
 
 

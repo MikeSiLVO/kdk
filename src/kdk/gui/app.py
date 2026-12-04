@@ -705,7 +705,7 @@ class KdkApp(QMainWindow):
         group = QActionGroup(menu)
         choice = self._release_choice()
         implied = Addon.release_label(skins.implied_release(version))
-        entries = [("", f"From addon.xml (checks as {implied})")] + [(r, Addon.release_label(r))
+        entries = [("", f"From addon.xml, checks as {implied}")] + [(r, Addon.release_label(r))
                                                                       for r in skins.RELEASES]
         for value, label in entries:
             action = menu.addAction(label)
@@ -750,7 +750,7 @@ class KdkApp(QMainWindow):
         name = Addon.release_label(release)
         self.skin_btn.setText(os.path.basename(self._skin))
         self.skin_btn.setToolTip(f"{self._skin}\nClick for the start screen, or the arrow for recent skins")
-        self.release_btn.setText(name if choice else f"{name} (auto)")
+        self.release_btn.setText(name if choice else f"{name}, auto")
         self.gui_pill.setText(f"xbmc.gui {version}: {name} will not load it")
         self.gui_pill.setToolTip(f"addon.xml imports xbmc.gui {version}. Set it to {need} for {name}."
                                  " Click to open addon.xml at the import.")
