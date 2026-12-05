@@ -110,6 +110,13 @@ class TestDeprecated(AddonCase):
         files = code("ADDON = xbmcaddon.Addon()\nx = ADDON.getSettingBool('a')\n")
         self.assertEqual(self.rules(files, "py.deprecated"), ["py.deprecated-doc"])
 
+    def test_documented_setter_kept(self):
+        """Addon.setSettingInt stays a hint whose message says to keep it, not to switch."""
+        rows = self.rows(code("xbmcaddon.Addon().setSettingInt('a', 1)\n"), "py.deprecated-doc")
+        self.assertEqual(len(rows), 1)
+        self.assertIn("but keep it: Addon().getSettings().setInt() does not update", rows[0]["message"])
+        self.assertNotIn("; use ", rows[0]["message"])
+
     def test_documented_once_per_name(self):
         """Three uses across two files give one row, at the first use, with the count."""
         files = {**code("ADDON = xbmcaddon.Addon()\nx = ADDON.getSettingBool('a')\ny = ADDON.getSettingBool('b')\n"),

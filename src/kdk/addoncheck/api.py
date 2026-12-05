@@ -67,15 +67,18 @@ VALUE_ONLY = {
 }
 
 # names deprecated in Kodi's documentation from nexus on, without a warning at run time
+SETTING_KINDS = ("Bool", "Int", "Number", "String")
 DOCUMENTED = {
-    **{f"xbmcaddon.Addon.{verb}Setting{kind}": f"Addon().getSettings().{verb}{kind}()"
-       for verb in ("get", "set") for kind in ("Bool", "Int", "Number", "String")},
+    **{f"xbmcaddon.Addon.getSetting{kind}": f"Addon().getSettings().get{kind}()" for kind in SETTING_KINDS},
     "xbmc.InfoTagVideo.getDirector": "getDirectors()",
     "xbmc.InfoTagVideo.getWritingCredits": "getWriters()",
     "xbmc.InfoTagVideo.getGenre": "getGenres()",
     "xbmc.InfoTagVideo.getCast": "getActors()",
     "xbmc.InfoTagMusic.getGenre": "getGenres()",
 }
+# documented as deprecated, but the replacement leaves an open settings dialog on the old value
+DOCUMENTED_SETTERS = {f"xbmcaddon.Addon.setSetting{kind}": f"Addon().getSettings().set{kind}()"
+                      for kind in SETTING_KINDS}
 
 
 @functools.lru_cache(maxsize=1)
@@ -253,6 +256,11 @@ def _name_rows(sub: Submission, rel: str, node, name: str | None, parents: dict,
                         f"{name} logs a deprecation warning on every call; use {logged}")]
     if name in DOCUMENTED:
         return [finding("py.deprecated-doc", path, line, name, f"{name} is deprecated; use {DOCUMENTED[name]}")]
+    if name in DOCUMENTED_SETTERS:
+        return [finding("py.deprecated-doc", path, line, name,
+                        f"{name} is deprecated in Kodi's docs, but keep it: {DOCUMENTED_SETTERS[name]} does not "
+                        f"update the add-on's settings dialog if it is open, and pressing OK there then saves "
+                        f"the dialog's old value over the new one")]
     return []
 
 
