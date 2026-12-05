@@ -39,6 +39,62 @@ class TestTranslations(AddonCase):
                               DE_DE: PO_HEADER + entry(32000, english, german)}, "lang.placeholders")
             self.assertEqual([r["severity"] for r in rows], ["error"], english)
 
+    def test_formatting_calls(self):
+        """Where every read formats the string, only a translation that makes a call raise errs."""
+        def rows(code: str, english: str, german: str) -> list:
+            reader = {"resources/lib/main.py": "import xbmcaddon\n_ = xbmcaddon.Addon().getLocalizedString\n" + code}
+            return [(r["severity"], r["message"]) for r in self.rows(
+                {**clean_files(), **reader, EN_GB: PO_HEADER + entry(32000, english),
+                 DE_DE: PO_HEADER + entry(32000, english, german)}, "lang.placeholders")]
+
+        fine = (("x = _(32000).format(a, b)\n", "pvr updated", "{} Sender, {} Sendungen"),
+                ("x = _(32000).format(a, b)\n", "{} of {}", "{1} von {0}"),
+                ("x = _(32000).format(n=1)\n", "{n} left", "noch {n}"),
+                ("x = _(32000) % (a, b)\n", "%s of %d", "%s von %d"),
+                ("x = _(32000) % (a, b)\n", "%x of %s", "%x von %s"),
+                ("x = _(32000) % (a, b)\n", "%.*f", "%.*f"),
+                ("x = _(32000) % {'n': 1}\n", "%(n)s left", "noch %(n)s, 10 %% davon"))
+        for code, english, german in fine:
+            self.assertEqual(rows(code, english, german), [], german)
+        raising = (("x = _(32000).format(a)\n", "{}", "{} {}", "needs 2 values where the .format() call in "
+                    "resources/lib/main.py line 3 passes 1"),
+                   ("x = _(32000).format(a)\n", "{}", "{0} {}", "mixes {} with numbered placeholders"),
+                   ("x = _(32000).format(a)\n", "{}", "{x}", "uses {x}, which the .format() call"),
+                   ("x = _(32000).format(a)\n", "{}", "{0", "has a lone { or }"),
+                   ("x = _(32000) % (a,)\n", "%s", "%s %s", "has 2 % placeholders where the % formatting"),
+                   ("x = _(32000) % (a, b)\n", "%x %s", "%x", "has 1 % placeholders where the % formatting"),
+                   ("x = _(32000) % (a,)\n", "%s", "%s, 10 % davon", "has 2 % placeholders"),
+                   ("x = _(32000) % (a,)\n", "%s", "%s, 100%", "has a % sign not written as %%"),
+                   ("x = _(32000) % (a,)\n", "%s", "%(a)s", "has named % placeholders"),
+                   ("x = _(32000) % {'n': 1}\n", "%(n)s", "%(n)s %s", "has % placeholders without a name"),
+                   ("x = _(32000) % {'n': 1}\n", "%(n)s", "%(m)s", "uses %(m)s, which the % formatting"))
+        for code, english, german, fault in raising:
+            found = rows(code, english, german)
+            self.assertEqual([s for s, _ in found], ["error"], german)
+            self.assertIn(fault, found[0][1])
+            self.assertIn("raises an error for users of this language", found[0][1])
+        dropped = rows("x = _(32000).format(a)\n", "{} minutes", "Minuten")
+        self.assertEqual([s for s, _ in dropped], ["warning"])
+        self.assertIn("leaves out the English's {0}", dropped[0][1])
+
+    def test_unseen_formatting_keeps_the_comparison(self):
+        """A read formatted out of sight, beside a counted one, still compares with the English."""
+        reader = {"resources/lib/main.py": "import xbmcaddon\n_ = xbmcaddon.Addon().getLocalizedString\n"
+                                           "x = _(32000).format(a)\ny = _(32000)\n"}
+        rows = self.rows({**clean_files(), **reader, EN_GB: PO_HEADER + entry(32000, "{} left"),
+                          DE_DE: PO_HEADER + entry(32000, "{} left", "noch {} von {}")}, "lang.placeholders")
+        self.assertEqual([r["severity"] for r in rows], ["error"])
+
+    def test_computed_ids_leave_counted_reads_alone(self):
+        """A computed id still compares unread strings, but not one whose reads all format."""
+        reader = {"resources/lib/main.py": "import xbmcaddon\n_ = xbmcaddon.Addon().getLocalizedString\n"
+                                           "x = _(32000).format(a, b)\ny = _(n)\n"}
+        english = entry(32000, "pvr updated") + entry(32001, "Play %s")
+        german = entry(32000, "pvr updated", "{} Sender, {} Sendungen") + entry(32001, "Play %s", "Abspielen")
+        rows = self.rows({**clean_files(), **reader, EN_GB: PO_HEADER + english, DE_DE: PO_HEADER + german},
+                         "lang.placeholders")
+        self.assertEqual([r["subject"] for r in rows], ["32001"])
+
     def test_settings_text_is_never_formatted(self):
         """A string only settings.xml reads is not compared, and "10 % davon" is no placeholder."""
         rows = self.rows({**clean_files(), EN_GB: PO_HEADER + entry(32000, "Play %s"),

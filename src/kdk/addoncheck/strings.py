@@ -14,7 +14,7 @@ from lxml import etree as ET
 from .names import file_names
 from .rules import finding
 from .submission import PARSER, Submission
-from .translations import read, source_path
+from .translations import FORMAT, PERCENT, PERCENT_MAP, Formatting, read, source_path
 from .wrappers import SOURCE_ADDON, SOURCE_KODI, FileFacts, Resolver, callee_text
 
 ADDON_RANGES = ((30000, 30999), (32000, 32999))
@@ -59,12 +59,13 @@ UI_TEXT = {
 
 
 class Use(NamedTuple):
-    """One string id the add-on reads: the id, where its text comes from, and its file and line."""
+    """One string id the add-on reads: id, text source, file and line, formatting at the read."""
 
     string_id: int
     source: str
     rel: str
     line: int
+    formatting: Formatting | None = None
 
 
 @functools.lru_cache(maxsize=1)
@@ -88,6 +89,7 @@ def _python_uses(sub: Submission) -> tuple[list[Use], bool]:
     resolver = Resolver({sub.abs(rel): FileFacts(tree) for rel, tree in trees.items()})
     found, computed = [], False
     for rel, tree in trees.items():
+        parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -98,13 +100,33 @@ def _python_uses(sub: Submission) -> tuple[list[Use], bool]:
             arg = node.args[0] if node.args else None
             if isinstance(arg, ast.Constant) and isinstance(arg.value, int) and not isinstance(arg.value, bool):
                 source = {SOURCE_ADDON: OWN, SOURCE_KODI: KODI}.get(where, OWN_THEN_KODI)
-                found.append(Use(arg.value, source, rel, node.lineno))
+                found.append(Use(arg.value, source, rel, node.lineno, _formatting(node, parents)))
             else:
                 computed = True
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 found += _macro_uses(sub, node.value, rel, getattr(node, "lineno", 0), ELSEWHERE)
     return found, computed
+
+
+def _formatting(node: ast.Call, parents: dict) -> Formatting | None:
+    """How the lookup's string is formatted right there; None if not, or by values not counted."""
+    parent = parents.get(node)
+    if isinstance(parent, ast.Attribute) and parent.attr == "format":
+        call = parents.get(parent)
+        if isinstance(call, ast.Call) and call.func is parent and \
+                not any(isinstance(a, ast.Starred) for a in call.args) and all(k.arg for k in call.keywords):
+            return Formatting(FORMAT, len(call.args), frozenset(cast("str", k.arg) for k in call.keywords))
+        return None
+    if not (isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Mod) and parent.left is node):
+        return None
+    values = parent.right
+    if isinstance(values, ast.Tuple) and not any(isinstance(v, ast.Starred) for v in values.elts):
+        return Formatting(PERCENT, len(values.elts), frozenset())
+    if not isinstance(values, ast.Dict):
+        return None
+    keys = [k.value for k in values.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+    return Formatting(PERCENT_MAP, 0, frozenset(keys)) if len(keys) == len(values.keys) else None
 
 
 def _macro_uses(sub: Submission, text: str, rel: str, line: int, localize: str) -> list[Use]:
