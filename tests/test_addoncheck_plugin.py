@@ -125,6 +125,24 @@ class TestPluginCode(AddonCase):
         self.assertEqual([(r["rule"], r["file"].rsplit("/", 1)[-1]) for r in rows],
                          [("plugin.player-play", "shared.py")])
 
+    def test_player_play_on_an_action_route(self):
+        """A play reached only on an own RunPlugin URL's route passes, unless reached otherwise."""
+        keymap = ('<keymap><global><keyboard><left>RunPlugin(plugin://plugin.video.test/?mode=skip&amp;'
+                  'delta=-15)</left></keyboard></global></keymap>')
+        body = ('import sys\nfrom urllib.parse import parse_qs\nmode = parse_qs(sys.argv[2][1:]).get("mode")\n'
+                'def skip():\n    xbmc.Player().play("u")\n'
+                'if mode == "stream":\n    pass\nelif mode == "skip":\n    skip()\n')
+        self.assertEqual(self.rules_of(plugin_files(body)), ["plugin.player-play"])
+        files = {**plugin_files(body), "resources/keymaps/test.xml": keymap}
+        self.assertEqual(self.rules_of(files), [])
+        inline = body.replace('def skip():\n    xbmc.Player().play("u")\n', "").replace(
+            "    skip()\n", '    xbmc.Player().play("v")\n')
+        self.assertEqual(self.rules_of({**plugin_files(inline), "resources/keymaps/test.xml": keymap}), [])
+        for reuse in ('li = xbmcgui.ListItem(path="plugin://plugin.video.test/?mode=skip")\n',
+                      'url = build({"mode": "skip"})\n', "skip()\n"):
+            files = {**plugin_files(body + reuse), "resources/keymaps/test.xml": keymap}
+            self.assertEqual(self.rules_of(files), ["plugin.player-play"], reuse)
+
 
 class TestReuseInvoker(AddonCase):
     """The reuselanguageinvoker value in a plugin's metadata."""

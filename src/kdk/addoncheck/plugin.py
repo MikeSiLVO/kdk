@@ -5,10 +5,13 @@ from __future__ import annotations
 import ast
 import re
 from typing import cast
+from urllib.parse import parse_qsl
+
+from lxml import etree as ET
 
 from .names import Names, file_names, module_file
 from .rules import WARNING, finding
-from .submission import Submission
+from .submission import PARSER, Submission
 
 PLUGIN_POINT = "xbmc.python.pluginsource"
 VIEW_MODE = re.compile(r"container\.set(viewmode|sortmethod)\b", re.IGNORECASE)
@@ -18,6 +21,9 @@ LISTINGS = {"xbmcplugin.addDirectoryItem", "xbmcplugin.addDirectoryItems", "xbmc
             "xbmcgui.Dialog.select", "xbmcgui.Dialog.multiselect"}
 WINDOWS = {"xbmcgui.WindowXML", "xbmcgui.WindowXMLDialog"}
 DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+PLUGIN_URL = re.compile(r"plugin://([^/?\s\"')]+)/?([^\s\"')]*)", re.IGNORECASE)
+RUN_PLUGIN = re.compile(r"runplugin\(\s*[\"']?(?=plugin://)", re.IGNORECASE)
+ROUTE_NAME = re.compile(r"[A-Za-z_][\w.-]*")
 
 
 def check(sub: Submission) -> list[dict]:
@@ -42,7 +48,7 @@ def check(sub: Submission) -> list[dict]:
             elif isinstance(node, ast.Call):
                 called = names.call(node)
                 if called == "xbmc.Player.play" and not _without_handle(node, parents) and \
-                        rel not in _other_entries_only(sub):
+                        rel not in _other_entries_only(sub) and not _action_only(sub, node, parents):
                     rows.append(finding("plugin.player-play", sub.abs(rel), node.lineno, called,
                                         "A plugin hands playback to Kodi with xbmcplugin.setResolvedUrl on an "
                                         "IsPlayable item; xbmc.Player().play() fits only a context menu "
@@ -71,6 +77,88 @@ def _without_handle(node: ast.Call, parents: dict) -> bool:
                         for statement in other for n in ast.walk(statement)):
                 return True
         child = parent
+    return False
+
+
+def _action_only(sub: Submission, node: ast.Call, parents: dict) -> bool:
+    """True for a call reached only on an own RunPlugin route, directly or through its callers."""
+    routes = _action_routes(sub)
+    if not routes:
+        return False
+    if _in_route_branch(node, parents, routes):
+        return True
+    scope = _scope(node, parents)
+    if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
+    calls = [(call, _parents_of(sub, rel)) for rel, tree in sub.own_code().items() for call in ast.walk(tree)
+             if isinstance(call, ast.Call) and _name_of(call.func) == scope.name]
+    return bool(calls) and all(_in_route_branch(call, call_parents, routes) for call, call_parents in calls)
+
+
+def _action_routes(sub: Submission) -> set[str]:
+    """Route names in the add-on's own RunPlugin URLs that no other URL or code value reuses."""
+    if "action_routes" not in sub.shared:
+        texts = []
+        for rel in sorted(sub.files):
+            if not rel.lower().endswith(".xml"):
+                continue
+            try:
+                root = ET.parse(sub.abs(rel), PARSER).getroot()
+            except (OSError, ET.XMLSyntaxError):
+                continue
+            texts += [v for n in root.iter() if isinstance(n.tag, str) for v in [n.text or "", *n.attrib.values()]]
+        constants = [(n, rel) for rel, tree in sub.own_code().items() for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        routes, listed = set(), set()
+        for text in texts + [n.value for n, _ in constants]:
+            actions = {m.end() for m in RUN_PLUGIN.finditer(text)}
+            for url in PLUGIN_URL.finditer(text):
+                if url.group(1) == sub.addon_id:
+                    (routes if url.start() in actions else listed).update(_url_values(url.group(2)))
+        listed |= {n.value for n, rel in constants if not _compared(n, _parents_of(sub, rel))}
+        sub.shared["action_routes"] = routes - listed
+    return cast("set[str]", sub.shared["action_routes"])
+
+
+def _url_values(tail: str) -> set[str]:
+    """Path parts and query values of a plugin URL past its add-on id that read as a route name."""
+    path, _, query = tail.partition("?")
+    values = {part for part in path.split("/")} | {value for _, value in parse_qsl(query)}
+    return {v for v in values if ROUTE_NAME.fullmatch(v) and v.lower() not in ("true", "false", "none")}
+
+
+def _compared(node: ast.AST, parents: dict) -> bool:
+    """True for a constant a comparison reads, on its own or in a tuple, list or set."""
+    parent = parents.get(node)
+    if isinstance(parent, (ast.Tuple, ast.List, ast.Set)):
+        parent = parents.get(parent)
+    return isinstance(parent, ast.Compare)
+
+
+def _in_route_branch(node: ast.AST, parents: dict, routes: set[str]) -> bool:
+    """True for a node in the body of an if, inside its function, whose test requires a route."""
+    child = node
+    while child in parents:
+        parent = parents[child]
+        if isinstance(parent, ast.If) and child in parent.body and _tests_route(parent.test, routes):
+            return True
+        if isinstance(parent, DEFS):
+            return False
+        child = parent
+    return False
+
+
+def _tests_route(test: ast.expr, routes: set[str]) -> bool:
+    """True when the test, or a part it joins with and, is an == or in check on routes alone."""
+    parts = test.values if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And) else [test]
+    for part in parts:
+        if not (isinstance(part, ast.Compare) and len(part.ops) == 1 and isinstance(part.ops[0], (ast.Eq, ast.In))):
+            continue
+        sides = [part.left, *part.comparators]
+        values = [e for s in sides for e in (s.elts if isinstance(s, (ast.Tuple, ast.List, ast.Set)) else [s])]
+        strings = [v.value for v in values if isinstance(v, ast.Constant) and isinstance(v.value, str)]
+        if strings and all(s in routes for s in strings):
+            return True
     return False
 
 
