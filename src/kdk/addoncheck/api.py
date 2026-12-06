@@ -153,9 +153,9 @@ def check(sub: Submission) -> list[dict]:
                     rows += _prefix_row(sub, rel, node.lineno, node.value)
                 if id(node) not in annotations and INSTALL.match(node.value):
                     rows.append(finding("api.install-addon", sub.abs(rel), node.lineno, "InstallAddon",
-                                        "InstallAddon installs another add-on, which the Kodi repo does not allow "
-                                        "add-ons to do; asking the user first and installing only an add-on from "
-                                        "the official repo has been accepted"))
+                                        "InstallAddon installs another add-on once Kodi has asked the user, and "
+                                        "only from an enabled repository; the Kodi repo accepts it only for an "
+                                        "add-on in the official repo"))
             elif isinstance(node, ast.Call):
                 rows += _call_rows(sub, rel, node, names.call(node), names)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
