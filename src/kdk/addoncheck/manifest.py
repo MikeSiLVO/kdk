@@ -311,7 +311,7 @@ def _language_code_rows(sub: Submission, meta) -> list[dict]:
 
 
 def _language_rows(sub: Submission, meta) -> list[dict]:
-    """Translated text without an en_GB variant, and lang values that are not ll_CC."""
+    """Translated text without an en_GB variant, and non-ll_CC lang values beside other variants."""
     rows = []
     for tag in TEXT_TAGS:
         nodes = meta.findall(tag)
@@ -324,6 +324,7 @@ def _language_rows(sub: Submission, meta) -> list[dict]:
             rows.append(finding("addon.lang-en-gb", sub.xml_path, nodes[0].sourceline, tag,
                                 f"The only <{tag}> has lang=\"{langs[0]}\"; the source text is lang=\"en_GB\"",
                                 WARNING))
+            continue
         for node in nodes:
             lang = node.get("lang")
             if lang and lang != "no" and SCHEMA_LANG.match(lang) and not LANG_CODE.match(lang):

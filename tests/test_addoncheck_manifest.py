@@ -193,8 +193,11 @@ class TestMetadata(AddonCase):
         self.assertEqual([(r["subject"], r["severity"]) for r in rows], [("summary", "error")])
 
     def test_single_variant_in_another_language(self):
-        """One summary with lang="en" warns twice: not en_GB, and not ll_CC."""
+        """Single lang="en" summary gets only the en_GB row; de and fr_FR summaries get both."""
         meta = METADATA.replace('<summary lang="en_GB">', '<summary lang="en">')
+        self.assertEqual(self.rules(clean_files(metadata=meta), "addon.lang"), ["addon.lang-en-gb"])
+        meta = METADATA.replace('<summary lang="en_GB">Shows a thing</summary>',
+                                '<summary lang="de">Zeigt</summary><summary lang="fr_FR">Montre</summary>')
         self.assertEqual(self.rules(clean_files(metadata=meta), "addon.lang"), ["addon.lang-en-gb",
                                                                                 "addon.lang-format"])
 
