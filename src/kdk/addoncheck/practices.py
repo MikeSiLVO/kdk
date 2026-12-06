@@ -10,7 +10,7 @@ from typing import NamedTuple
 from lxml import etree as ET
 
 from . import access, origins
-from .names import Names, file_names
+from .names import Names, file_names, reached
 from .releases import PACKAGED_PYTHON, python_level, python_reason
 from .rules import ERROR, HINT, finding
 from .submission import MODULE_NAMES, PARSER, Submission
@@ -413,9 +413,10 @@ def _blocked(node, parents: dict, seconds: float | None, scope: FileScope) -> fl
 
 
 def _sleep_rows(sub: Submission, rel: str, node: ast.Call, parents: dict, scope: FileScope) -> list[dict]:
-    """The row for a sleep that blocks a second or more in all without seeing Kodi's abort."""
+    """The row for a reached file's sleep blocking a second or more in all without seeing abort."""
     called = scope.names.call(node)
-    if called not in ("time.sleep", "xbmc.sleep") or _after_abort(node, parents, scope.stops):
+    if called not in ("time.sleep", "xbmc.sleep") or _after_abort(node, parents, scope.stops) or \
+            rel not in reached(sub):
         return []
     value = _number(node.args[0]) if node.args else None
     seconds = None if value is None else value / 1000 if called == "xbmc.sleep" else value

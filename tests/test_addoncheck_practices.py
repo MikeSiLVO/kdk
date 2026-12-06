@@ -91,7 +91,8 @@ class TestHabits(AddonCase):
                                              "        for _ in range(int(n * 10)):\n            if self.stopping():\n"
                                              "                return\n            time.sleep(0.1)\n"),
                  "resources/lib/run.py": ("import xbmc\nfrom client import Client\n"
-                                          "c = Client(stopping=xbmc.Monitor().abortRequested)\n")}
+                                          "c = Client(stopping=xbmc.Monitor().abortRequested)\n"),
+                 "default.py": "from resources.lib import main, run\n"}
         self.assertEqual(sorted((r["file"].rsplit("/", 1)[-1], r["line"]) for r in self.rows(files, "py.sleep")),
                          [("main.py", 7), ("main.py", 11)])
 
@@ -125,6 +126,23 @@ class TestHabits(AddonCase):
                 "            xbmc.sleep(750)\n        while True:\n            xbmc.sleep(1000)\n")
         self.assertEqual([(r["line"], r["severity"]) for r in self.rows(code(body), "py.sleep")],
                          [(7, "hint"), (11, "warning")])
+
+    def test_unreached_modules(self):
+        """Unreached modules pass; a module string, built prefix or RunScript path reaches one."""
+        loop = "import time\nwhile True:\n    time.sleep(5)\n"
+        files = {**code("import importlib\nROUTES = {'w': 'resources.lib.worker'}\n"
+                        "def view(name):\n    return importlib.import_module(f'resources.lib.views.{name}')\n"),
+                 "resources/actions.xml": "<actions><action>RunScript(special://home/addons/script.test/"
+                                          "resources/lib/tool.py)</action></actions>\n",
+                 "resources/lib/worker.py": loop, "resources/lib/views/grid.py": loop,
+                 "resources/lib/tool.py": loop, "resources/lib/build.py": loop}
+
+        def found() -> list:
+            return sorted(r["file"].split("resources/lib/")[-1] for r in self.rows(files, "py.sleep"))
+
+        self.assertEqual(found(), ["tool.py", "views/grid.py", "worker.py"])
+        files["resources/lib/main.py"] = "import importlib\nmod = importlib.import_module(name)\n"
+        self.assertEqual(found(), ["build.py", "tool.py", "views/grid.py", "worker.py"])
 
     def test_print_and_sys_path(self):
         """A print to stdout warns, or hints in a non-entry main block; sys.path changes warn."""
