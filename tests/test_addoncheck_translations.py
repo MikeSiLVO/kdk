@@ -139,7 +139,7 @@ class TestTranslations(AddonCase):
         for english, german, severity in cases:
             rows = self.rows({**clean_files(), EN_GB: PO_HEADER + entry(32000, english),
                               DE_DE: PO_HEADER + entry(32000, english, german)}, "lang.")
-            self.assertEqual([(r["rule"], r["severity"]) for r in rows], [("lang.placeholders", severity)], german)
+            self.assertEqual([(r["rule"], r["severity"]) for r in rows], [("lang.markup", severity)], german)
         self.assertEqual(self.rules_for(entry(32000, "100%% done") + entry(32001, "Hi"),
                                         entry(32000, "100%% done", "100%% fertig") + entry(32001, "Hi")), [])
 

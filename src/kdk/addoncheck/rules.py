@@ -95,8 +95,10 @@ RULES = {
     "lang.duplicate-id": (WARNING, "A string id defined twice in one strings.po."),
     "lang.orphan-id": (HINT, "A translated string id en_gb does not define."),
     "lang.outdated": (WARNING, "A translation of an older English text, which Kodi replaces with the English."),
-    "lang.placeholders": (ERROR, "A translation whose format placeholders differ from its msgid's; a warning for "
-                                 "label tags and line breaks."),
+    "lang.placeholders": (ERROR, "A translation whose placeholders make the add-on's formatting call raise, or "
+                                 "leave out a .format() value the English shows."),
+    "lang.markup": (WARNING, "A translation whose label tags or line breaks differ from the English's, such as a "
+                             "tag left open or \\n written as text."),
     "lang.en-gb-msgstr": (ERROR, "An en_gb msgstr that differs from its msgid, which Kodi never shows."),
     "lang.metadata-mismatch": (HINT, "An en_gb Addon Summary, Description or Disclaimer unlike addon.xml's text."),
     "strings.missing-id": (ERROR, "A string id the add-on reads that its en_gb strings.po does not define."),

@@ -207,8 +207,7 @@ def _markup_rows(sub: Submission, rel: str, string_id: str, entry: Entry) -> lis
         message, severity = "has other label tags or line breaks than the English", HINT
     else:
         return []
-    return [finding("lang.placeholders", sub.abs(rel), entry.line, string_id, f"String {string_id} {message}",
-                    severity)]
+    return [finding("lang.markup", sub.abs(rel), entry.line, string_id, f"String {string_id} {message}", severity)]
 
 
 def _call_fault(entry: Entry, known: list[Read]) -> tuple[str, str] | None:
