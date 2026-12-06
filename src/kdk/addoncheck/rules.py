@@ -74,6 +74,7 @@ RULES = {
     "files.json-invalid": (ERROR, "A JSON file that does not parse."),
     "files.nested-addon": (ERROR, "A folder inside the add-on holding its own addon.xml."),
     "files.empty-init": (HINT, "An empty __init__.py in the add-on's own code."),
+    "files.unreached": (WARNING, "A Python file of the add-on's own that no entry point, import or file name reaches."),
     "files.text-format": (WARNING, "An XML file without a declaration, or XML or .txt with Windows line endings; a "
                                    "hint for a byte order mark or Windows line endings in other text files."),
     "files.lowercase": (HINT, "File or folder names with upper-case letters; one row names the first few."),

@@ -53,6 +53,15 @@ class TestUnwanted(AddonCase):
         files = {**clean_files(), "docs/readme.md": "", "example_use.py": ""}
         self.assertEqual(self.rules(files, "files.dev-docs"), ["files.dev-docs", "files.dev-docs"])
 
+    def test_unreached(self):
+        """Unreached own Python warns; package markers, bundled code and dev files pass."""
+        files = {**clean_files(), "resources/lib/tool.py": "x = 1\n", "resources/lib/old/__init__.py": "def f():\n    pass\n",
+                 "resources/lib/pkg/__init__.py": '"""Pkg."""\n__all__ = ["a"]\n', "setup.py": "",
+                 "example_use.py": "", "docs/conf.py": "", "resources/lib/requests/__init__.py": "",
+                 "resources/lib/requests/help.py": ""}
+        self.assertEqual(sorted(r["subject"] for r in self.rows(files, "files.unreached")),
+                         ["resources/lib/old/__init__.py", "resources/lib/tool.py"])
+
     def test_tests_config(self):
         """A shipped .tests-config.json is an error."""
         self.assertEqual(self.rules({**clean_files(), ".tests-config.json": "{}"}, "files.tests"),

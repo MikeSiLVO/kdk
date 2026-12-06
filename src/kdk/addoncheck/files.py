@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import codecs
 import fnmatch
 import json
@@ -9,6 +10,7 @@ import xml.etree.ElementTree as StdET
 from collections import defaultdict
 
 from ..libs.validation.repo import WHITELIST
+from .names import reached
 from .rules import HINT, WARNING, finding
 from .submission import DEV_FOLDERS, Submission
 
@@ -51,7 +53,23 @@ def check(sub: Submission) -> list[dict]:
                          f"{rel} is marked executable; Kodi add-ons ship no executables, clear the bit")
                  for rel, executable in sub.files.items() if executable]
     return rows + _binary_rows(sub) + _name_rows(sub) + _parse_rows(sub) + _nested_rows(sub) + _init_rows(sub) + \
-        _text_rows(sub, reported) + _case_rows(sub, reported)
+        _text_rows(sub, reported) + _case_rows(sub, reported) + _unreached_rows(sub, reported)
+
+
+def _unreached_rows(sub: Submission, reported: set[str]) -> list[dict]:
+    """Own Python files nothing reaches, skipping package markers and files other rows cover."""
+    rows, runs = [], reached(sub)
+    for rel, tree in sub.own_code().items():
+        parts = rel.split("/")
+        marker = parts[-1] == "__init__.py" and not any(
+            isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for n in ast.walk(tree))
+        if rel in runs or rel in reported or marker or any(p.lower() in DOC_FOLDERS for p in parts[:-1]) or \
+                fnmatch.fnmatchcase(parts[-1].lower(), "example*.py"):
+            continue
+        rows.append(finding("files.unreached", sub.abs(rel), 0, rel,
+                            f"Nothing in the add-on reaches {rel} by entry point, import or file name; unless another "
+                            f"add-on loads it, it ships to users unused and can go"))
+    return rows
 
 
 def _text_rows(sub: Submission, reported: set[str]) -> list[dict]:
