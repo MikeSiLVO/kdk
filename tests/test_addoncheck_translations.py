@@ -62,7 +62,7 @@ class TestTranslations(AddonCase):
                    ("x = _(32000).format(a)\n", "{}", "{x}", "uses {x}, which the .format() call"),
                    ("x = _(32000).format(a)\n", "{}", "{0", "has a lone { or }"),
                    ("x = _(32000) % (a,)\n", "%s", "%s %s", "has 2 % placeholders where the % formatting"),
-                   ("x = _(32000) % (a, b)\n", "%x %s", "%x", "has 1 % placeholders where the % formatting"),
+                   ("x = _(32000) % (a, b)\n", "%x %s", "%x", "has 1 % placeholder where the % formatting"),
                    ("x = _(32000) % (a,)\n", "%s", "%s, 10 % davon", "has 2 % placeholders"),
                    ("x = _(32000) % (a,)\n", "%s", "%s, 100%", "has a % sign not written as %%"),
                    ("x = _(32000) % (a,)\n", "%s", "%(a)s", "has named % placeholders"),
@@ -84,6 +84,32 @@ class TestTranslations(AddonCase):
         rows = self.rows({**clean_files(), **reader, EN_GB: PO_HEADER + entry(32000, "{} left"),
                           DE_DE: PO_HEADER + entry(32000, "{} left", "noch {} von {}")}, "lang.placeholders")
         self.assertEqual([r["severity"] for r in rows], ["error"])
+
+    def test_unseen_formatting_compares_what_raises(self):
+        """Out of sight, a translation errs only where a call fitting the English would raise."""
+        reader = {"resources/lib/main.py": "import xbmcaddon\nx = xbmcaddon.Addon().getLocalizedString(32000)\n"}
+
+        def found(english: str, german: str) -> list:
+            return [(r["severity"], r["message"]) for r in self.rows(
+                {**clean_files(), **reader, EN_GB: PO_HEADER + entry(32000, english),
+                 DE_DE: PO_HEADER + entry(32000, english, german)}, "lang.placeholders")]
+
+        for english, german in (("Retrying in %d seconds", "Reintentando en %s segundos"),
+                                ("Retrying in %d seconds", "Retrying in % d seconds"),
+                                ("%f MB", "%d MB"), ("%c", "%s"), ("%x", "%e"), ("%(n)d", "%(n)s"),
+                                ("{0} of {1}", "{1} von {0}")):
+            self.assertEqual(found(english, german), [], german)
+        for english, german, fault in (("%f MB", "%x MB", "formats the value the English writes as %f with %x"),
+                                       ("%s", "%d", "formats the value the English writes as %s with %d"),
+                                       ("%c", "%d", "as %c with %d"), ("%(n)s", "%(n)d", "as %s with %d"),
+                                       ("%s", "%s %s", "has 2 % placeholders where a call fitting the English "
+                                                       "passes 1 value"),
+                                       ("%(n)s", "%(m)s", "uses %(m)s"), ("{}", "{} {}", "needs 2 values"),
+                                       ("{n}", "{m}", "uses {m}"), ("Done", "Fertig: %s", "where the English has none")):
+            rows = found(english, german)
+            self.assertEqual([s for s, _ in rows], ["error"], german)
+            self.assertIn(fault, rows[0][1])
+        self.assertEqual([s for s, _ in found("{0} of {1}", "{0}")], ["warning"])
 
     def test_computed_ids_leave_counted_reads_alone(self):
         """A computed id still compares unread strings, but not one whose reads all format."""
@@ -112,8 +138,8 @@ class TestTranslations(AddonCase):
                  ("A\\nB", "A\\\\nB", "warning"))
         for english, german, severity in cases:
             rows = self.rows({**clean_files(), EN_GB: PO_HEADER + entry(32000, english),
-                              DE_DE: PO_HEADER + entry(32000, english, german)}, "lang.placeholders")
-            self.assertEqual([r["severity"] for r in rows], [severity], german)
+                              DE_DE: PO_HEADER + entry(32000, english, german)}, "lang.")
+            self.assertEqual([(r["rule"], r["severity"]) for r in rows], [("lang.placeholders", severity)], german)
         self.assertEqual(self.rules_for(entry(32000, "100%% done") + entry(32001, "Hi"),
                                         entry(32000, "100%% done", "100%% fertig") + entry(32001, "Hi")), [])
 

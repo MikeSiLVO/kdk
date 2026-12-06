@@ -9,7 +9,7 @@ from collections import Counter
 from typing import NamedTuple, cast
 
 from ..libs.polib.polib import pofile
-from .rules import HINT, WARNING, finding
+from .rules import ERROR, HINT, WARNING, finding
 from .submission import Submission
 
 BASE = "resources/language"
@@ -24,6 +24,11 @@ FORMAT_TOKEN = re.compile(r"%(?:\([^)]*\))?[-#0 +]*\d*(?:\.\d+)?[sdifr]|\{[^{}]*
 PERCENT_SPEC = re.compile(r"%(?:\(((?:[^()]|\([^()]*\))*)\))?[-#0 +]*(\*|\d+)?(?:\.(\*|\d*))?[hlL]?(.?)",
                           re.DOTALL)
 PERCENT_CONVERSIONS = frozenset("diouxXeEfFgGcrsa%")
+# conversions that take every value the English's conversion may get: any, int or char, int, float
+PERCENT_TAKES = {**dict.fromkeys("sra", frozenset("sra")), "c": frozenset("srac"),
+                 **dict.fromkeys("diuoxX*", frozenset("diouxXeEfFgGcrsa*")),
+                 **dict.fromkeys("eEfFgG", frozenset("sradiueEfFgG"))}
+RAISES = "so that call raises an error for users of this language"
 MARKUP_KINDS = ("B", "I", "UPPERCASE", "LOWERCASE", "CAPITALIZE", "LIGHT", "COLOR")
 MARKUP_TOKEN = re.compile(r"\[/?(?:B|I|UPPERCASE|LOWERCASE|CAPITALIZE|LIGHT|COLOR)(?: [^\]]*)?\]|\[CR\]|\n",
                           re.IGNORECASE)
@@ -146,6 +151,7 @@ def _translation_rows(sub: Submission, rel: str, entries: dict[str, Entry], sour
                                 f"string until the translation is updated"))
         else:
             rows += _placeholder_rows(sub, rel, string_id, entry, reads.get(string_id, []), computed)
+            rows += _markup_rows(sub, rel, string_id, entry)
     return rows
 
 
@@ -172,60 +178,93 @@ def _breaks(tags: Counter) -> int:
 
 def _placeholder_rows(sub: Submission, rel: str, string_id: str, entry: Entry, known: list[Read],
                       computed: bool) -> list[dict]:
-    """Placeholders a formatting call trips on or unlike the msgid's, and markup that differs."""
-    rows = []
+    """A row for placeholders a formatting call trips on, or for a value the translation drops."""
+    found = None
     if known and all(r.formatting for r in known):
-        rows += _call_rows(sub, rel, string_id, entry, known)
+        found = _call_fault(entry, known)
     elif known or computed:
-        rows += _unlike_rows(sub, rel, string_id, entry)
+        found = _unlike_fault(entry.msgid, entry.msgstr)
+    if found is None:
+        return []
+    message, severity = found
+    return [finding("lang.placeholders", sub.abs(rel), entry.line, string_id, f"String {string_id} {message}",
+                    severity)]
+
+
+def _markup_rows(sub: Submission, rel: str, string_id: str, entry: Entry) -> list[dict]:
+    """A row for label tags or line breaks that differ from the msgid's."""
     english_tags, tags = _markup(entry.msgid), _markup(entry.msgstr)
     if "\\n" in entry.msgstr and "\\n" not in entry.msgid:
-        rows.append(finding("lang.placeholders", sub.abs(rel), entry.line, string_id,
-                            f"String {string_id} writes \\n as text where the English has a line break, so users "
-                            f"see the backslash", WARNING))
+        message, severity = "writes \\n as text where the English has a line break, so users see the backslash", \
+            WARNING
     elif _unbalanced(tags) and not _unbalanced(english_tags):
-        rows.append(finding("lang.placeholders", sub.abs(rel), entry.line, string_id,
-                            f"String {string_id} leaves a label tag open or closes one it never opened, so "
-                            f"formatting runs into the rest of the label", WARNING))
+        message, severity = "leaves a label tag open or closes one it never opened, so formatting runs into " \
+                            "the rest of the label", WARNING
     elif _breaks(tags) > _breaks(english_tags):
-        rows.append(finding("lang.placeholders", sub.abs(rel), entry.line, string_id,
-                            f"String {string_id} adds line breaks the English does not have, which can push the "
-                            f"label past its space", WARNING))
+        message, severity = "adds line breaks the English does not have, which can push the label past its " \
+                            "space", WARNING
     elif tags != english_tags:
-        rows.append(finding("lang.placeholders", sub.abs(rel), entry.line, string_id,
-                            f"String {string_id} has other label tags or line breaks than the English", HINT))
-    return rows
-
-
-def _unlike_rows(sub: Submission, rel: str, string_id: str, entry: Entry) -> list[dict]:
-    """A row for placeholders unlike the msgid's, for a string formatted out of sight."""
-    source, target = _format_tokens(entry.msgid), _format_tokens(entry.msgstr)
-    positional = [t for t in source if t.startswith("%") and not t.startswith("%(")]
-    translated = [t for t in target if t.startswith("%") and not t.startswith("%(")]
-    if Counter(source) == Counter(target) and positional == translated:
+        message, severity = "has other label tags or line breaks than the English", HINT
+    else:
         return []
-    has = f"placeholders {' '.join(target)}" if target else "no placeholders"
-    english = " ".join(source) if source else "none"
-    return [finding("lang.placeholders", sub.abs(rel), entry.line, string_id,
-                    f"String {string_id} has {has} where the English has {english}, so the add-on's "
-                    f"formatting call fails")]
+    return [finding("lang.placeholders", sub.abs(rel), entry.line, string_id, f"String {string_id} {message}",
+                    severity)]
 
 
-def _call_rows(sub: Submission, rel: str, string_id: str, entry: Entry, known: list[Read]) -> list[dict]:
-    """A row for the first formatting call the translation makes raise, else for values it drops."""
+def _call_fault(entry: Entry, known: list[Read]) -> tuple[str, str] | None:
+    """What makes a call raise, first found, else a value the text drops, each with its severity."""
     for read_at in known:
-        fault = _call_fault(entry.msgstr, read_at)
+        formatting = cast("Formatting", read_at.formatting)
+        where = f"in {read_at.rel} line {read_at.line}"
+        if formatting.kind == FORMAT:
+            fault = _format_fault(entry.msgstr, formatting, f"the .format() call {where}")
+        else:
+            fault = _percent_fault(_percent_specs(entry.msgstr), formatting, f"the % formatting {where}")
         if fault:
-            return [finding("lang.placeholders", sub.abs(rel), entry.line, string_id,
-                            f"String {string_id} {fault}, so that call raises an error for users of this "
-                            f"language")]
+            return f"{fault}, {RAISES}", ERROR
     if any(cast("Formatting", r.formatting).kind == FORMAT for r in known):
-        dropped = sorted(_format_fields(entry.msgid) - _format_fields(entry.msgstr))
-        if dropped:
-            return [finding("lang.placeholders", sub.abs(rel), entry.line, string_id,
-                            f"String {string_id} leaves out the English's {' '.join(dropped)}, so users of "
-                            f"this language do not see that value", WARNING)]
-    return []
+        return _dropped(entry.msgid, entry.msgstr)
+    return None
+
+
+def _unlike_fault(english: str, text: str) -> tuple[str, str] | None:
+    """What makes a call fitting the English raise, else a value the text drops, with severity."""
+    call = "a call fitting the English"
+    english_specs, english_roots = _percent_specs(_idiom_free(english)), _format_roots(english)
+    if not english_specs and not english_roots:
+        tokens = _format_tokens(text)
+        return (f"has placeholders {' '.join(tokens)} where the English has none, so the add-on's formatting "
+                f"call fails", ERROR) if tokens else None
+    if english_specs:
+        specs = _percent_specs(_idiom_free(text))
+        keys = frozenset(k for k, _ in english_specs if k is not None)
+        fits = Formatting(PERCENT_MAP, 0, keys) if keys else Formatting(PERCENT, len(english_specs), frozenset())
+        fault = _percent_fault(specs, fits, call) or _conversion_fault(english_specs, specs or [])
+        if fault:
+            return f"{fault}, {RAISES}", ERROR
+    demand = _format_demand(english_roots) if english_roots else None
+    if demand:
+        fault = _format_fault(text, Formatting(FORMAT, demand[0], frozenset(demand[1])), call)
+        return (f"{fault}, {RAISES}", ERROR) if fault else _dropped(english, text)
+    return None
+
+
+def _dropped(english: str, text: str) -> tuple[str, str] | None:
+    """A warning for str.format() fields of the English the text leaves out, or None."""
+    dropped = sorted(_format_fields(english) - _format_fields(text))
+    if not dropped:
+        return None
+    return f"leaves out the English's {' '.join(dropped)}, so users of this language do not see that value", WARNING
+
+
+def _idiom_free(text: str) -> str:
+    """The text without a % right after a number and before a space, as in "10 % davon"."""
+    return re.sub(r"(?<=\d) ?%(?= )", "", text)
+
+
+def _plural(count: int, noun: str) -> str:
+    """The count with the noun, given an s unless the count is one."""
+    return f"{count} {noun}{'' if count == 1 else 's'}"
 
 
 def _format_roots(text: str) -> list[str] | None:
@@ -243,39 +282,55 @@ def _format_fields(text: str) -> set[str]:
     return {"{%s}" % (root or next(auto)) for root in _format_roots(text) or []}
 
 
-def _call_fault(text: str, read_at: Read) -> str | None:
-    """What makes formatting the text raise at that read, worded to follow the id; else None."""
-    formatting = cast("Formatting", read_at.formatting)
-    where = f"in {read_at.rel} line {read_at.line}"
-    if formatting.kind == FORMAT:
-        return _format_fault(text, formatting, f"the .format() call {where}")
-    return _percent_fault(text, formatting, f"the % formatting {where}")
-
-
-def _percent_fault(text: str, formatting: Formatting, call: str) -> str | None:
-    """What makes % formatting raise on the text with that tuple or dict; None when it formats."""
-    unnamed, named, late = 0, set(), False
+def _percent_specs(text: str) -> list[tuple[str | None, str]] | None:
+    """Key and conversion per value Python's % takes, * as "*"; None if it rejects the text."""
+    specs: list[tuple[str | None, str]] = []
     for spec in PERCENT_SPEC.finditer(text):
         key, width, precision, conversion = spec.groups()
         if conversion not in PERCENT_CONVERSIONS:
-            return f"has a % sign not written as %%, which {call} rejects"
-        if conversion == "%":
-            continue
-        if key is None:
-            unnamed += 1 + (width == "*") + (precision == "*")
-            late = late or bool(named)
-        else:
-            named.add(key)
+            return None
+        if conversion != "%":
+            specs += [(None, "*")] * ((width == "*") + (precision == "*")) + [(key, conversion)]
+    return specs
+
+
+def _percent_fault(specs: list[tuple[str | None, str]] | None, formatting: Formatting, call: str) -> str | None:
+    """What makes % formatting raise on these placeholders with that tuple or dict; else None."""
+    if specs is None:
+        return f"has a % sign not written as %%, which {call} rejects"
+    unnamed = sum(1 for key, _ in specs if key is None)
+    named = {key for key, _ in specs if key is not None}
     if formatting.kind == PERCENT_MAP:
         missing = sorted(named - formatting.names)
         if missing:
             return f"uses %({missing[0]})s, which {call} does not pass"
+        first = next((i for i, (key, _) in enumerate(specs) if key is not None), len(specs))
+        late = any(key is None for key, _ in specs[first:])
         return f"has % placeholders without a name, which {call} cannot fill" if late or unnamed > 1 else None
     if named:
         return f"has named % placeholders where {call} passes a tuple"
     if unnamed != formatting.count:
-        return f"has {unnamed} % placeholders where {call} passes {formatting.count} values"
+        return f"has {_plural(unnamed, '% placeholder')} where {call} passes {_plural(formatting.count, 'value')}"
     return None
+
+
+def _conversion_fault(english: list[tuple[str | None, str]], specs: list[tuple[str | None, str]]) -> str | None:
+    """A conversion that rejects a value the English's conversion there may get; else None."""
+    pairs = list(zip([c for key, c in english if key is None], [c for key, c in specs if key is None]))
+    pairs += [(e, t) for e_key, e in english if e_key is not None for t_key, t in specs if t_key == e_key]
+    for english_conversion, conversion in pairs:
+        if conversion not in PERCENT_TAKES[english_conversion]:
+            return f"formats the value the English writes as %{english_conversion} with %{conversion}, which " \
+                   f"rejects it"
+    return None
+
+
+def _format_demand(roots: list[str]) -> tuple[int, set[str]] | None:
+    """Positional values and names str.format() needs; None when {} mixes with numbers."""
+    auto, numbered = [r for r in roots if not r], [int(r) for r in roots if r.isdigit()]
+    if auto and numbered:
+        return None
+    return len(auto) if auto else max(numbered, default=-1) + 1, {r for r in roots if r and not r.isdigit()}
 
 
 def _format_fault(text: str, formatting: Formatting, call: str) -> str | None:
@@ -283,11 +338,11 @@ def _format_fault(text: str, formatting: Formatting, call: str) -> str | None:
     roots = _format_roots(text)
     if roots is None:
         return f"has a lone {{ or }}, which {call} rejects"
-    auto, numbered = [r for r in roots if not r], [int(r) for r in roots if r.isdigit()]
-    if auto and numbered:
+    demand = _format_demand(roots)
+    if demand is None:
         return f"mixes {{}} with numbered placeholders, which {call} rejects"
-    needed = len(auto) if auto else max(numbered, default=-1) + 1
+    needed, names = demand
     if needed > formatting.count:
-        return f"needs {needed} values where {call} passes {formatting.count}"
-    missing = sorted({r for r in roots if r and not r.isdigit()} - formatting.names)
+        return f"needs {_plural(needed, 'value')} where {call} passes {formatting.count}"
+    missing = sorted(names - formatting.names)
     return f"uses {{{missing[0]}}}, which {call} does not pass" if missing else None
