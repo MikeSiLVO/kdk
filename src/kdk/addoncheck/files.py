@@ -135,7 +135,7 @@ def _case_rows(sub: Submission, reported: set[str]) -> list[dict]:
 def _init_rows(sub: Submission) -> list[dict]:
     """An __init__.py of the add-on's own code holding nothing but comments."""
     return [finding("files.empty-init", sub.abs(rel), 0, rel,
-                    f"{rel} is empty, and Python 3 imports the folder without it; it can go")
+                    f"{rel} holds no code, and Python 3 imports the folder without it; it can go")
             for rel, tree in sub.own_code().items() if rel.rsplit("/", 1)[-1] == "__init__.py" and not tree.body]
 
 

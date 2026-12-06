@@ -73,7 +73,7 @@ RULES = {
     "files.xml-invalid": (ERROR, "An XML file that is not well-formed."),
     "files.json-invalid": (ERROR, "A JSON file that does not parse."),
     "files.nested-addon": (ERROR, "A folder inside the add-on holding its own addon.xml."),
-    "files.empty-init": (HINT, "An empty __init__.py in the add-on's own code."),
+    "files.empty-init": (HINT, "An __init__.py of the add-on's own that holds no code."),
     "files.unreached": (WARNING, "A Python file of the add-on's own that no entry point, import or file name reaches."),
     "files.text-format": (WARNING, "An XML file without a declaration, or XML or .txt with Windows line endings; a "
                                    "hint for a byte order mark or Windows line endings in other text files."),
