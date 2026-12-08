@@ -87,7 +87,7 @@ typeCheckingMode = "basic"
 # at runtime; `tests` for the sublime mock they import.
 extraPaths = ["src", "src/kdk", "tests"]
 exclude = ["src/kdk/libs/polib", "src/kdk/addoncheck/packaging", "src/kdk/addoncheck/radon", "build", "dist",
-           "typings"]
+           "typings", ".venv"]
 # Hand-written stubs modelling how this codebase actually uses lxml, and the
 # guarded sublime import in the shared engine.
 stubPath = "typings"
