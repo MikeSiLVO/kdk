@@ -280,6 +280,17 @@ class TestKodiFiles(AddonCase):
         self.assertEqual(self.kodi_rows(files), [("paths.py", 2, "hint")])
         self.assertIn("no call in the add-on was found opening it", self.rows(files, "py.kodi-files")[0]["message"])
 
+    def test_other_addon_database(self):
+        """A .db Kodi does not own reads as another add-on's; the open, not the check, is named."""
+        body = ("import os\nimport sqlite3\nimport xbmcvfs\n"
+                "P = xbmcvfs.translatePath('special://database/plex.db')\n"
+                "if os.path.exists(P):\n    con = sqlite3.connect(P)\n"
+                "V = xbmcvfs.translatePath('special://database/MyVideos131.db')\nok = os.path.exists(V)\n")
+        rows = sorted(self.rows(code(body), "py.kodi-files"), key=lambda r: r["line"])
+        self.assertEqual([(r["line"], r["severity"]) for r in rows], [(4, "error"), (7, "error")])
+        self.assertIn("holds plex.db, another add-on's database, and sqlite3.connect on line 6", rows[0]["message"])
+        self.assertIn("is in Kodi's database folder, and os.path.exists on line 8", rows[1]["message"])
+
     def test_path_from_a_star_import(self):
         """A keymap path a star import brings in is followed to the call that deletes it."""
         files = {**clean_files(), "resources/lib/consts.py": "KM = 'special://profile/keymaps'\n",

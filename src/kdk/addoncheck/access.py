@@ -14,8 +14,10 @@ from .submission import Submission
 KODI_FILES = re.compile(r"special://(?:(?:home/)?userdata|(?:master)?profile)/keymaps|advancedsettings\.xml|"
                         r"guisettings\.xml|(?<![\w.])sources\.xml", re.IGNORECASE)
 OTHER_ADDON = re.compile(r"special://(?:profile|userdata)/addon_data/([\w.\-]+)|special://home/addons/([\w.\-]+)")
-DATABASES = re.compile(r"special://(?:(?:profile|masterprofile|userdata)/)?database|"
-                       r"(?:MyVideos|MyMusic|Addons|Textures|ViewModes|Epg|TV)\d+\.db", re.IGNORECASE)
+KODI_DATABASE = re.compile(r"(?:MyVideos|MyMusic|Addons|Textures|ViewModes|Epg|TV)\d+\.db", re.IGNORECASE)
+DATABASES = re.compile(r"special://(?:(?:profile|masterprofile|userdata)/)?database|" + KODI_DATABASE.pattern,
+                       re.IGNORECASE)
+DATABASE_FILE = re.compile(r"[\w.\-]+\.db\b", re.IGNORECASE)
 PATH_CALLS = {"join", "translatePath", "translate", "makeLegalFilename", "validatePath", "abspath", "normpath",
               "normcase", "realpath", "expanduser", "expandvars", "dirname", "fspath", "fsencode", "fsdecode",
               "Path", "joinpath", "with_name", "with_suffix", "resolve", "absolute", "str", "format", "replace",
@@ -33,6 +35,7 @@ READS = {"sqlite3.connect", "xbmcvfs.exists", "xbmcvfs.Stat", "xbmcvfs.listdir",
          "os.path.getsize", "xml.etree.ElementTree.parse", "xml.dom.minidom.parse"}
 PATH_READS = {"open", "read_text", "read_bytes", "stat", "exists", "is_file", "is_dir", "iterdir"}
 PATH_WRITES = {"write_text", "write_bytes", "unlink", "touch", "mkdir", "rmdir", "rename"}
+CHECKS = {"exists", "isfile", "isdir", "getmtime", "getsize", "stat", "Stat", "is_file", "is_dir"}
 
 SETTING_READ = re.compile(r"get(?:setting)?(?:as)?(?:bool(?:ean)?|int(?:eger)?|number|float|str(?:ing)?)?(?:list)?")
 
@@ -486,14 +489,19 @@ def _taint_parameters(call: ast.Call, functions: list, holds, tainted: set) -> N
 def _row(sub: Submission, rel: str, context: FileContext, source: Source, reached: list) -> dict:
     """Row for a source's file calls, by worst call or setting read; at its string, else call."""
     graded = [(_severity(source.kind, writes, call, context), call, writes) for call, writes in reached]
-    severity, call, writes = min(graded, key=lambda g: (-RANK[g[0]], g[1].lineno))
+    severity, call, writes = min(graded, key=lambda g: (-RANK[g[0]], _checks_only(g[1]), g[1].lineno))
     label = context.names.call(call) or _spelled(call.func) or "a call"
     origin = f"{source.text}, which {source.via}," if source.via else source.text
-    lead = f"{origin} {OWNERS[source.kind]}, and {label} on line {call.lineno} {'changes' if writes else 'reads'} it"
+    other = _addon_database(source, call)
+    owner =f"holds {other}, another add-on's database" if other else OWNERS[source.kind]
+    lead = f"{origin} {owner}, and {label} on line {call.lineno} {'changes' if writes else 'reads'} it"
     if source.kind == "kodi" and source.text.lower() == "advancedsettings.xml" and not any(w for _, w in reached):
         severity, tail = advanced.grade(sub, rel)
         if _confirmed(call, context):
             severity = HINT
+    elif other:
+        tail = "the Kodi repo does not allow opening any file in Kodi's database folder, and that add-on can " \
+               "change its database with any update"
     elif source.kind == "database":
         tail = "the Kodi repo does not allow opening Kodi's databases, which breaks with MySQL and schema changes; " \
                "use JSON-RPC"
@@ -505,6 +513,22 @@ def _row(sub: Submission, rel: str, context: FileContext, source: Source, reache
         tail = "nothing seen asks the user first, with a yes/no dialog or a setting, as the Kodi repo requires"
     line = source.node.lineno if source.node else call.lineno
     return finding("py.kodi-files", sub.abs(rel), line, source.text, f"{lead}; {tail}", severity)
+
+
+def _checks_only(call: ast.Call) -> bool:
+    """True for a call that only tests a path, such as exists or stat, rather than opening it."""
+    func = call.func
+    return (func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")) in CHECKS
+
+
+def _addon_database(source: Source, call: ast.Call) -> str | None:
+    """Non-Kodi .db a database-folder source or its call names; None if any name is Kodi's."""
+    if source.kind != "database":
+        return None
+    texts =[source.node.value] if source.node is not None and isinstance(source.node.value, str) else []
+    texts += [n.value for n in ast.walk(call) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    names = [m.group(0) for text in texts for m in DATABASE_FILE.finditer(text)]
+    return None if any(KODI_DATABASE.fullmatch(name) for name in names) else next(iter(names), None)
 
 
 def _severity(kind: str, writes: bool, call: ast.Call, context: FileContext) -> str:
