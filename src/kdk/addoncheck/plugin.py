@@ -23,6 +23,8 @@ WINDOWS = {"xbmcgui.WindowXML", "xbmcgui.WindowXMLDialog"}
 DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 PLUGIN_URL = re.compile(r"plugin://([^/?\s\"')]+)/?([^\s\"')]*)", re.IGNORECASE)
 RUN_PLUGIN = re.compile(r"runplugin\(\s*[\"']?(?=plugin://)", re.IGNORECASE)
+RUN_PLUGIN_OPEN = re.compile(r"runplugin\(\s*[\"']?$", re.IGNORECASE)
+NOT_PLAYABLE = {"", "0", "false"}
 ROUTE_NAME = re.compile(r"[A-Za-z_][\w.-]*")
 
 
@@ -96,28 +98,86 @@ def _action_only(sub: Submission, node: ast.Call, parents: dict) -> bool:
 
 
 def _action_routes(sub: Submission) -> set[str]:
-    """Route names in the add-on's own RunPlugin URLs that no other URL or code value reuses."""
+    """Route names in own RunPlugin URLs and script items that no other URL or code value reuses."""
     if "action_routes" not in sub.shared:
-        texts = []
-        for rel in sorted(sub.files):
-            if not rel.lower().endswith(".xml"):
-                continue
-            try:
-                root = ET.parse(sub.abs(rel), PARSER).getroot()
-            except (OSError, ET.XMLSyntaxError):
-                continue
-            texts += [v for n in root.iter() if isinstance(n.tag, str) for v in [n.text or "", *n.attrib.values()]]
         constants = [(n, rel) for rel, tree in sub.own_code().items() for n in ast.walk(tree)
                      if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        handleless = _handleless_constants(sub)
         routes, listed = set(), set()
-        for text in texts + [n.value for n, _ in constants]:
+        for text, node in [(t, None) for t in _xml_texts(sub)] + [(str(n.value), n) for n, _ in constants]:
             actions = {m.end() for m in RUN_PLUGIN.finditer(text)}
             for url in PLUGIN_URL.finditer(text):
                 if url.group(1) == sub.addon_id:
-                    (routes if url.start() in actions else listed).update(_url_values(url.group(2)))
-        listed |= {n.value for n, rel in constants if not _compared(n, _parents_of(sub, rel))}
+                    (routes if url.start() in actions or node in handleless else listed).update(
+                        _url_values(url.group(2)))
+        routes |= {value for n in handleless if "://" not in str(n.value) for value in _url_values(str(n.value))}
+        listed |= {n.value for n, rel in constants if n not in handleless and not _compared(n, _parents_of(sub, rel))}
         sub.shared["action_routes"] = routes - listed
     return cast("set[str]", sub.shared["action_routes"])
+
+
+def _xml_texts(sub: Submission) -> list[str]:
+    """Element text and attribute values of every XML file in the add-on that parses."""
+    texts = []
+    for rel in sorted(sub.files):
+        if not rel.lower().endswith(".xml"):
+            continue
+        try:
+            root = ET.parse(sub.abs(rel), PARSER).getroot()
+        except (OSError, ET.XMLSyntaxError):
+            continue
+        texts += [v for n in root.iter() if isinstance(n.tag, str) for v in [n.text or "", *n.attrib.values()]]
+    return texts
+
+
+def _handleless_constants(sub: Submission) -> set[ast.Constant]:
+    """Strings, dict keys aside, in the URLs Kodi runs without a handle."""
+    found: set[ast.Constant] = set()
+    for rel, tree in sub.own_code().items():
+        names, parents = file_names(sub, rel), _parents_of(sub, rel)
+        for node in ast.walk(tree):
+            for url in _handleless_urls(node, names, parents):
+                found |= {c for c in ast.walk(url) if isinstance(c, ast.Constant) and isinstance(c.value, str)
+                          and not (isinstance(parents.get(c), ast.Dict) and c in parents[c].keys)}
+    return found
+
+
+def _handleless_urls(node: ast.AST, names: Names, parents: dict) -> list[ast.expr]:
+    """URLs at the node Kodi runs as a script: a RunPlugin f-string's or a script item's."""
+    if isinstance(node, ast.JoinedStr):
+        return [value.value for before, value in zip(node.values, node.values[1:])
+                if isinstance(value, ast.FormattedValue) and isinstance(before, ast.Constant)
+                and RUN_PLUGIN_OPEN.search(str(before.value))]
+    if isinstance(node, ast.Call) and names.call(node) == "xbmcplugin.addDirectoryItem" and _script_item(node, parents):
+        return _assigned(_argument(node, 1, "url"), parents)
+    return []
+
+
+def _script_item(call: ast.Call, parents: dict) -> bool:
+    """True for a file item whose list item the function marks not playable, run as a script."""
+    folder, item = _argument(call, 3, "isFolder"), _argument(call, 2, "listitem")
+    if not isinstance(item, ast.Name) or (folder is not None and not (isinstance(folder, ast.Constant) and
+                                                                       not folder.value)):
+        return False
+    values = [c.args[1] for c in _own_nodes(_scope(call, parents)) if isinstance(c, ast.Call)
+              and _name_of(c.func) == "setProperty" and _root(c.func) == item.id and len(c.args) == 2
+              and isinstance(c.args[0], ast.Constant) and str(c.args[0].value).lower() == "isplayable"]
+    return bool(values) and all(isinstance(v, ast.Constant) and v.value in NOT_PLAYABLE for v in values)
+
+
+def _argument(call: ast.Call, index: int, keyword: str) -> ast.expr | None:
+    """The call's argument by position or name; None when it is not given."""
+    if len(call.args) > index:
+        return call.args[index]
+    return next((k.value for k in call.keywords if k.arg == keyword), None)
+
+
+def _assigned(expr: ast.expr | None, parents: dict) -> list[ast.expr]:
+    """The expression, or for a name the values its scope assigns it; empty for no expression."""
+    if not isinstance(expr, ast.Name):
+        return [] if expr is None else [expr]
+    return [n.value for n in _own_nodes(_scope(expr, parents)) if isinstance(n, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == expr.id for t in n.targets)]
 
 
 def _url_values(tail: str) -> set[str]:

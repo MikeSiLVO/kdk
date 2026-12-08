@@ -143,6 +143,31 @@ class TestPluginCode(AddonCase):
             files = {**plugin_files(body + reuse), "resources/keymaps/test.xml": keymap}
             self.assertEqual(self.rules_of(files), ["plugin.player-play"], reuse)
 
+    def test_player_play_on_a_script_item(self):
+        """A play on a not-playable file item's route passes; a playable or folder one warns."""
+        body = ('import sys\nimport xbmcplugin\nfrom urllib.parse import parse_qs\n'
+                'action = parse_qs(sys.argv[2][1:]).get("action")\n'
+                'def listing():\n    li = xbmcgui.ListItem("a", offscreen=True)\n'
+                '    li.setProperty("IsPlayable", "false")\n'
+                '    xbmcplugin.addDirectoryItem(1, build_url(action="play_book", item_id=1), li, isFolder=False)\n'
+                'if action == "play_book":\n    xbmc.Player().play("u")\n')
+        self.assertEqual(self.rules_of(plugin_files(body)), [])
+        for change in (('"false")', '"true")'), ('"false")', '"False")'), ("isFolder=False", "isFolder=True")):
+            self.assertEqual(self.rules_of(plugin_files(body.replace(*change))), ["plugin.player-play"], change)
+        named = body.replace("    xbmcplugin.addDirectoryItem(1, build_url(",
+                             "    url = build_url(action=\"play_book\")\n    xbmcplugin.addDirectoryItem(1, url, ").replace(
+            'url, action="play_book", item_id=1), li', "url, li")
+        self.assertEqual(self.rules_of(plugin_files(named)), [])
+
+    def test_player_play_on_a_context_menu_route(self):
+        """A route built into an f-string RunPlugin call counts as an action route."""
+        body = ('import sys\nfrom urllib.parse import parse_qs\naction = parse_qs(sys.argv[2][1:]).get("action")\n'
+                'def menu(li):\n    li.addContextMenuItems([("Skip", f"RunPlugin({build_url(action=\'skip_it\')})")])\n'
+                'if action == "skip_it":\n    xbmc.Player().play("v")\n')
+        self.assertEqual(self.rules_of(plugin_files(body)), [])
+        self.assertEqual(self.rules_of(plugin_files(body.replace("RunPlugin(", "Container.Update("))),
+                         ["plugin.player-play"])
+
 
 class TestReuseInvoker(AddonCase):
     """The reuselanguageinvoker value in a plugin's metadata."""
