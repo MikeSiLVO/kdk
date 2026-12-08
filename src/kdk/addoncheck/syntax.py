@@ -54,8 +54,7 @@ def check(sub: Submission) -> list[dict]:
         sources[rel] = source
     if sub.root is None or sub.broken:
         return rows
-    for ext in sub.root.findall("extension"):
-        library = (ext.get("library") or "").replace("\\", "/")
+    for library in dict.fromkeys((ext.get("library") or "").replace("\\", "/") for ext in sub.root.findall("extension")):
         if library not in sources:
             continue
         try:

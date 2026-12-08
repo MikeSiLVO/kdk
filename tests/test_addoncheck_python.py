@@ -87,6 +87,14 @@ class TestEntryPoint(AddonCase):
                          ["py.entrypoint-complex"])
         self.assertEqual(self.rules({**clean_files(), "default.py": "x = 1\n" * 14}, "py."), [])
 
+    def test_shared_library_once(self):
+        """A library two extensions point at gets one row."""
+        files = {**clean_files(), "default.py": "x = 1\n" * 15}
+        script = '<extension point="xbmc.python.script" library="default.py"/>'
+        files["addon.xml"] = files["addon.xml"].replace(
+            script, script + '\n  <extension point="xbmc.python.library" library="default.py"/>')
+        self.assertEqual(self.rules(files, "py.entrypoint"), ["py.entrypoint-complex"])
+
 
 if __name__ == "__main__":
     unittest.main()
