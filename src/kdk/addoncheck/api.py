@@ -79,6 +79,7 @@ DOCUMENTED = {
 # documented as deprecated, but the replacement leaves an open settings dialog on the old value
 DOCUMENTED_SETTERS = {f"xbmcaddon.Addon.setSetting{kind}": f"Addon().getSettings().set{kind}()"
                       for kind in SETTING_KINDS}
+BROAD = {"Exception", "BaseException"}
 
 
 @functools.lru_cache(maxsize=1)
@@ -243,7 +244,16 @@ def _name_rows(sub: Submission, rel: str, node, name: str | None, parents: dict,
                         f"{name} no longer exists and raises at run time; {REMOVED[name]}")]
     if sub.release == "matrix":
         return []
+    return _deprecated_rows(sub, rel, node, name, parents)
+
+
+def _deprecated_rows(sub: Submission, rel: str, node, name: str, parents: dict) -> list[dict]:
+    """Rows for a deprecated name, unless it only backs up its replacement in a lookup handler."""
+    path, line = sub.abs(rel), node.lineno
     logged = LOGGED.get(name) or (LOGGED_PIERS.get(name) if sub.release not in lower("piers") else None)
+    replacement = logged or DOCUMENTED.get(name)
+    if replacement and _replaced_fallback(node, parents, replacement):
+        return []
     if name == "xbmcgui.ListItem.setInfo":
         if _setinfo_quiet(node, parents):
             return []
@@ -303,12 +313,31 @@ def _translatepath_fallback(node, parents: dict) -> bool:
 
 def _catches_lookup(handler: ast.ExceptHandler, block) -> bool:
     """True when it catches AttributeError, or all errors over a try that looks up translatePath."""
-    if handler.type is not None and "AttributeError" in ast.dump(handler.type):
+    caught = _caught(handler)
+    if "AttributeError" in caught:
         return True
-    broad = handler.type is None or any(
-        (n.id if isinstance(n, ast.Name) else n.attr) in ("Exception", "BaseException")
-        for n in ast.walk(handler.type) if isinstance(n, (ast.Name, ast.Attribute)))
-    return broad and any("translatePath" in ast.dump(statement) for statement in getattr(block, "body", ()))
+    return bool(caught & BROAD) and any("translatePath" in ast.dump(statement) for statement in getattr(block, "body", ()))
+
+
+def _caught(handler: ast.ExceptHandler) -> set[str]:
+    """Exception names an except clause catches; BaseException for a bare one."""
+    if handler.type is None:
+        return {"BaseException"}
+    return {n.id if isinstance(n, ast.Name) else n.attr
+            for n in ast.walk(handler.type) if isinstance(n, (ast.Name, ast.Attribute))}
+
+
+def _replaced_fallback(node, parents: dict, replacement: str) -> bool:
+    """True when inside an AttributeError or catch-all handler whose try uses the newer call."""
+    marks = set(re.findall(r"\b[a-z]\w*(?=\()", replacement)) | ({"InfoTag"} if "InfoTag" in replacement else set())
+    parent = parents.get(node)
+    while parent is not None:
+        if isinstance(parent, ast.ExceptHandler) and _caught(parent) & ({"AttributeError"} | BROAD):
+            body = getattr(parents.get(parent), "body", ())
+            if any(mark in ast.dump(statement) for statement in body for mark in marks):
+                return True
+        parent = parents.get(parent)
+    return False
 
 
 def _keywords(node: ast.Call) -> set[str]:

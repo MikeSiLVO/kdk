@@ -91,6 +91,16 @@ class TestDeprecated(AddonCase):
         self.assertEqual(len(self.rows(code(body), "py.deprecated-logged")), 3)
         self.assertEqual(self.rules(code(body), "py.deprecated-logged", release="matrix"), [])
 
+    def test_fallback_behind_replacement(self):
+        """Behind its replacement in a try, an AttributeError or catch-all fallback passes."""
+        body = ("li = xbmcgui.ListItem('a')\n"
+                "try:\n    tag = li.getMusicInfoTag()\n    tag.setTitle('x')\n"
+                "except AttributeError:\n    li.setInfo('music', {'title': 'x'})\n"
+                "try:\n    v = li.getVideoInfoTag().getVotesAsInt()\nexcept Exception:\n    v = li.getVotes()\n"
+                "a = xbmcaddon.Addon()\ntry:\n    b = a.getSettings().getBool('x')\nexcept:\n    b = a.getSettingBool('x')\n"
+                "try:\n    json.loads('x')\nexcept AttributeError:\n    li.setInfo('video', {'title': 'x'})\n")
+        self.assertEqual([r["line"] for r in self.rows(code(body), "py.deprecated")], [24])
+
     def test_setinfo_quiet_keys(self):
         """setInfo with only keys its type reads quietly, or an empty dict, is left alone."""
         quiet = ("li.setInfo('music', {'size': 5})\nli.setInfo('Video', {'Count': 1, 'overlay': 2})\n"
