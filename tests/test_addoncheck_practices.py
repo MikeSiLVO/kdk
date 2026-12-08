@@ -278,6 +278,7 @@ class TestKodiFiles(AddonCase):
         self.assertEqual(self.kodi_rows(files), [("maps.py", 5, "error")])
         files["resources/lib/maps.py"] = "from resources.lib.paths import folder\nNAME = folder().lower()\n"
         self.assertEqual(self.kodi_rows(files), [("paths.py", 2, "hint")])
+        self.assertIn("no call in the add-on was found opening it", self.rows(files, "py.kodi-files")[0]["message"])
 
     def test_path_from_a_star_import(self):
         """A keymap path a star import brings in is followed to the call that deletes it."""

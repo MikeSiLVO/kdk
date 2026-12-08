@@ -584,8 +584,9 @@ def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict, n
     database = access.DATABASES.search(text)
     if database and id(node) not in access.traced(sub):
         rows.append(finding("py.kodi-files", path, line, database.group(0),
-                            f"{database.group(0)} is Kodi's database; the Kodi repo does not allow opening it, as "
-                            f"that breaks with MySQL and schema changes, so any read goes through JSON-RPC", HINT))
+                            f"{database.group(0)} is Kodi's database, and no call in the add-on was found opening "
+                            f"it; remove it, and read through JSON-RPC if the data is needed, as the Kodi repo does "
+                            f"not allow opening Kodi's databases", HINT))
     analytics = ANALYTICS.search(text)
     if analytics:
         rows.append(finding("py.analytics", path, line, analytics.group(0),
