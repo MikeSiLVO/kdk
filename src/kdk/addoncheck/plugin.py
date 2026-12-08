@@ -25,6 +25,7 @@ PLUGIN_URL = re.compile(r"plugin://([^/?\s\"')]+)/?([^\s\"')]*)", re.IGNORECASE)
 RUN_PLUGIN = re.compile(r"runplugin\(\s*[\"']?(?=plugin://)", re.IGNORECASE)
 RUN_PLUGIN_OPEN = re.compile(r"runplugin\(\s*[\"']?$", re.IGNORECASE)
 NOT_PLAYABLE = {"", "0", "false"}
+CALLER_DEPTH = 4
 ROUTE_NAME = re.compile(r"[A-Za-z_][\w.-]*")
 
 
@@ -82,19 +83,31 @@ def _without_handle(node: ast.Call, parents: dict) -> bool:
     return False
 
 
-def _action_only(sub: Submission, node: ast.Call, parents: dict) -> bool:
-    """True for a call reached only on an own RunPlugin route, directly or through its callers."""
+def _action_only(sub: Submission, node: ast.Call, parents: dict, depth: int = 0) -> bool:
+    """True for a call reached only on an action route, directly or a few callers up."""
     routes = _action_routes(sub)
     if not routes:
         return False
     if _in_route_branch(node, parents, routes):
         return True
     scope = _scope(node, parents)
-    if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+    if depth >= CALLER_DEPTH or not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
         return False
-    calls = [(call, _parents_of(sub, rel)) for rel, tree in sub.own_code().items() for call in ast.walk(tree)
-             if isinstance(call, ast.Call) and _name_of(call.func) == scope.name]
-    return bool(calls) and all(_in_route_branch(call, call_parents, routes) for call, call_parents in calls)
+    calls = _calls_by_name(sub).get(scope.name, [])
+    return bool(calls) and all(_action_only(sub, call, call_parents, depth + 1) for call, call_parents in calls)
+
+
+def _calls_by_name(sub: Submission) -> dict[str, list[tuple[ast.Call, dict]]]:
+    """Own-code calls by called name, each with its file's parents; built once per run."""
+    if "calls_by_name" not in sub.shared:
+        found: dict[str, list[tuple[ast.Call, dict]]] = {}
+        for rel, tree in sub.own_code().items():
+            parents = _parents_of(sub, rel)
+            for call in ast.walk(tree):
+                if isinstance(call, ast.Call) and _name_of(call.func):
+                    found.setdefault(_name_of(call.func), []).append((call, parents))
+        sub.shared["calls_by_name"] = found
+    return cast("dict[str, list[tuple[ast.Call, dict]]]", sub.shared["calls_by_name"])
 
 
 def _action_routes(sub: Submission) -> set[str]:

@@ -158,6 +158,10 @@ class TestPluginCode(AddonCase):
                              "    url = build_url(action=\"play_book\")\n    xbmcplugin.addDirectoryItem(1, url, ").replace(
             'url, action="play_book", item_id=1), li', "url, li")
         self.assertEqual(self.rules_of(plugin_files(named)), [])
+        chain = body.replace('    xbmc.Player().play("u")\n', "    first()\n") + (
+            'def second():\n    xbmc.Player().play("u")\ndef first():\n    second()\n')
+        self.assertEqual(self.rules_of(plugin_files(chain)), [])
+        self.assertEqual(self.rules_of(plugin_files(chain + "second()\n")), ["plugin.player-play"])
 
     def test_player_play_on_a_context_menu_route(self):
         """A route built into an f-string RunPlugin call counts as an action route."""
