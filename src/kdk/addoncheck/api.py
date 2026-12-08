@@ -286,7 +286,7 @@ def _setinfo_quiet(node, parents: dict) -> bool:
 
 
 def _translatepath_fallback(node, parents: dict) -> bool:
-    """True when xbmc.translatePath backs up xbmcvfs.translatePath or handles an AttributeError."""
+    """True when xbmc.translatePath backs up xbmcvfs.translatePath or sits in a lookup handler."""
     child, parent = node, parents.get(node)
     while parent is not None:
         if isinstance(parent, ast.BoolOp) and isinstance(parent.op, ast.Or):
@@ -295,11 +295,20 @@ def _translatepath_fallback(node, parents: dict) -> bool:
                 return True
         if isinstance(parent, ast.IfExp) and child is not parent.test and "translatePath" in ast.dump(parent.test):
             return True
-        if isinstance(parent, ast.ExceptHandler) and parent.type is not None and \
-                "AttributeError" in ast.dump(parent.type):
+        if isinstance(parent, ast.ExceptHandler) and _catches_lookup(parent, parents.get(parent)):
             return True
         child, parent = parent, parents.get(parent)
     return False
+
+
+def _catches_lookup(handler: ast.ExceptHandler, block) -> bool:
+    """True when it catches AttributeError, or all errors over a try that looks up translatePath."""
+    if handler.type is not None and "AttributeError" in ast.dump(handler.type):
+        return True
+    broad = handler.type is None or any(
+        (n.id if isinstance(n, ast.Name) else n.attr) in ("Exception", "BaseException")
+        for n in ast.walk(handler.type) if isinstance(n, (ast.Name, ast.Attribute)))
+    return broad and any("translatePath" in ast.dump(statement) for statement in getattr(block, "body", ()))
 
 
 def _keywords(node: ast.Call) -> set[str]:

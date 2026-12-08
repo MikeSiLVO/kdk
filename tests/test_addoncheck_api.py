@@ -25,10 +25,19 @@ class TestTranslatePath(AddonCase):
         self.assertEqual(self.rules(files, "py.translatepath"), ["py.translatepath"])
 
     def test_fallbacks(self):
-        """After xbmcvfs in an or, or in an AttributeError handler, it is left alone."""
+        """In an or after xbmcvfs, or an AttributeError or catch-all handler, it is left alone."""
         body = ("tp = getattr(xbmcvfs, 'translatePath', None) or xbmc.translatePath\n"
-                "try:\n    t = xbmcvfs.translatePath\nexcept AttributeError:\n    t = xbmc.translatePath\n")
+                "try:\n    t = xbmcvfs.translatePath\nexcept AttributeError:\n    t = xbmc.translatePath\n"
+                "try: u = xbmcvfs.translatePath\nexcept: u = xbmc.translatePath\n"
+                "try:\n    v = xbmcvfs.translatePath\nexcept Exception:\n    v = xbmc.translatePath\n"
+                "try:\n    w = xbmcvfs.translatePath\nexcept (ValueError, BaseException):\n    w = xbmc.translatePath\n")
         self.assertEqual(self.rules(code(body), "py.translatepath"), [])
+
+    def test_catch_all_over_other_code(self):
+        """A catch-all handler counts only over a translatePath lookup; ImportError never does."""
+        body = ("try:\n    json.loads('x')\nexcept:\n    a = xbmc.translatePath('special://home')\n"
+                "try:\n    b = xbmcvfs.translatePath\nexcept ImportError:\n    b = xbmc.translatePath\n")
+        self.assertEqual(sorted(r["line"] for r in self.rows(code(body), "py.translatepath")), [9, 13])
 
     def test_kodi_six_and_star_import(self):
         """The xbmc module from kodi_six or a star import of the add-on's own module is traced."""
