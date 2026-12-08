@@ -41,11 +41,18 @@ class TestCore(AddonCase):
         self.assertEqual(self.rules(files, "deps.not-advised", release="matrix"), [])
 
     def test_q_takes_its_own_core_versions(self):
-        """Q takes xbmc.gui 5.19.0 and gives no advice; Piers stops at 5.18.0."""
+        """Q takes xbmc.gui 5.19.0 and advises xbmc.python 3.1.3; Piers stops at 5.18.0."""
         files = with_import('<import addon="xbmc.gui" version="5.19.0"/>')
         self.assertEqual(self.rules(files, "deps.abi", release="q"), [])
         self.assertEqual(self.rules(files, "deps.abi", release="piers"), ["deps.abi-above-branch"])
-        self.assertEqual(self.rules(clean_files(), "deps.not-advised", release="q"), [])
+        self.assertEqual(self.rules(clean_files(), "deps.not-advised", release="q"), ["deps.not-advised"])
+
+    def test_piers_advises_its_branch_versions(self):
+        """Piers advises xbmc.python 3.1.1: 3.0.2 gets advice, 3.1.1 none."""
+        older = clean_files(imports='    <import addon="xbmc.python" version="3.0.2"/>')
+        advised = clean_files(imports='    <import addon="xbmc.python" version="3.1.1"/>')
+        self.assertEqual(self.rules(older, "deps.not-advised", release="piers"), ["deps.not-advised"])
+        self.assertEqual(self.rules(advised, "deps.not-advised", release="piers"), [])
 
     def test_q_named_in_messages(self):
         """A message names Q by its number as well as its letter."""
