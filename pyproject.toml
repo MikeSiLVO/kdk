@@ -14,7 +14,7 @@ authors = [
     { name = "MikeSiLVO", email = "mikesilvo164@gmail.com" },
 ]
 dependencies = [
-    "lxml>=4.9",
+    "lxml>=6.2.1",
     "rich>=13.0",
 ]
 classifiers = [
