@@ -89,12 +89,12 @@ def _version_rows(sub: Submission, root) -> list[dict]:
     version = sub.version
     if not version or not VERSION.match(version):
         what = f"Version {version!r} is not a version the Kodi repo accepts" if version else "addon.xml has no version"
-        return [finding("addon.version-format", sub.xml_path, root.sourceline, version,
+        return [finding("addon.version-format", sub.xml_path, root.sourceline, "version",
                         f"{what}; use major.minor.revision such as 1.0.0, optionally with a suffix such as "
                         f"+matrix.1")]
     rows = []
     if not VERSION_STYLE.match(version):
-        rows.append(finding("addon.version-style", sub.xml_path, root.sourceline, version,
+        rows.append(finding("addon.version-style", sub.xml_path, root.sourceline, "version",
                             f"Version {version} is not major.minor.revision such as 1.0.0"))
     parsed = versions.parse(version)
     if parsed is None:

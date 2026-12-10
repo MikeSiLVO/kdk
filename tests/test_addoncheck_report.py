@@ -98,6 +98,15 @@ class TestReport(AddonCase):
         self.assertEqual((result["new"], result["fixed"], result["addon_id"]), (1, 1, "script.test"))
         self.assertIn("hints", result["head"])
 
+    def test_compare_keeps_a_version_warning_across_versions(self):
+        """A four-part version in both runs is the same finding, whatever the version."""
+        base = self.payload(clean_files(version="0.0.6.3"))
+        self.tmp_reset()
+        head = self.payload(clean_files(version="0.0.7.1"))
+        self.assertIn("addon.version-style", [r["rule"] for rows in head["categories"].values() for r in rows])
+        result = compare(base, head)
+        self.assertEqual((result["new"], result["fixed"]), (0, 0))
+
     def test_compare_refuses_a_skin_run(self):
         """An add-on run and a skin run cannot be compared."""
         head = self.payload(clean_files())
