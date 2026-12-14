@@ -30,10 +30,11 @@ class TestMissing(AddonCase):
         self.assertEqual(sorted(r["subject"] for r in rows), ["32005", "32006", "32007"])
 
     def test_wrapper_handing_ids_to_a_dependency(self):
-        """Ids a wrapper may hand a dependency go unreported; Kodi and Python calls don't count."""
+        """Missing ids a wrapper passes on are a notice; Kodi and Python calls don't count."""
         package = "resources/lib/sync_test/"
         files = {**code("from sync_test.localization import get_localized, logged\n"
-                        "a = get_localized(32044)\nb = get_localized(172)\nc = logged(32007)\n"),
+                        "a = get_localized(32044)\nb = get_localized(172)\nc = logged(32007)\n"
+                        "d = get_localized(32000)\n"),
                  package + "__init__.py": "",
                  package + "localization.py": (
                      "import logging\nimport xbmc\nimport xbmcaddon\n"
@@ -44,6 +45,9 @@ class TestMissing(AddonCase):
                      "    return get_core_localized(localize_int)\n"
                      "def logged(i):\n    xbmc.log(i)\n    logging.debug(i)\n    return ADDON.getLocalizedString(i)\n")}
         self.assertEqual([r["subject"] for r in self.rows(files, "strings.missing")], ["32007"])
+        notices = [n for n in self.run_check(files)["notices"] if n.startswith("Strings ")]
+        self.assertEqual(notices, ["Strings 172, 32044 are not in en_gb's strings.po and get_localized passes them "
+                                   "on to code that was not scanned, so they were not checked"])
 
     def test_settings_fall_back_to_kodi(self):
         """A settings id Kodi defines is fine; one nobody defines is an error."""

@@ -26,8 +26,8 @@ _LOCALIZE_MACRO = re.compile(r"\$LOCALIZE\[\s*(\d+)\s*\]")
 _NOT_WORDS = re.compile(r"%(?:\([^)]*\))?[-#0 +]*\d*(?:\.\d+)?[sdifr]|\{[^{}]*\}|"
                         r"\[/?(?:B|I|CR|UPPERCASE|LOWERCASE|CAPITALIZE|LIGHT|COLOR[^\]]*)\]", re.IGNORECASE)
 
-# what a use reads: own strings, own then Kodi's, Kodi's, a script window's labels, or other text
-OWN, OWN_THEN_KODI, KODI, SKIN, ELSEWHERE = "own", "own-then-kodi", "kodi", "skin", "elsewhere"
+# what a use reads: own, own then Kodi's, Kodi's, script window labels, other text, unscanned code's
+OWN, OWN_THEN_KODI, KODI, SKIN, ELSEWHERE, UNSEEN = "own", "own-then-kodi", "kodi", "skin", "elsewhere", "unseen"
 
 # user-facing text arguments of Kodi calls: positions and keywords of each
 UI_TEXT = {
@@ -59,13 +59,14 @@ UI_TEXT = {
 
 
 class Use(NamedTuple):
-    """One string id the add-on reads: id, text source, file and line, formatting at the read."""
+    """One string id the add-on reads, with where and how it is read."""
 
     string_id: int
     source: str
     rel: str
     line: int
     formatting: Formatting | None = None
+    call: str = ""
 
 
 @functools.lru_cache(maxsize=1)
@@ -99,8 +100,8 @@ def _python_uses(sub: Submission) -> tuple[list[Use], bool]:
                 continue
             arg = node.args[0] if node.args else None
             if isinstance(arg, ast.Constant) and isinstance(arg.value, int) and not isinstance(arg.value, bool):
-                source = {SOURCE_ADDON: OWN, SOURCE_KODI: KODI, SOURCE_UNKNOWN: ELSEWHERE}.get(where, OWN_THEN_KODI)
-                found.append(Use(arg.value, source, rel, node.lineno, _formatting(node, parents)))
+                source = {SOURCE_ADDON: OWN, SOURCE_KODI: KODI, SOURCE_UNKNOWN: UNSEEN}.get(where, OWN_THEN_KODI)
+                found.append(Use(arg.value, source, rel, node.lineno, _formatting(node, parents), cast("str", text)))
             else:
                 computed = True
         for node in ast.walk(tree):
@@ -173,7 +174,7 @@ def _setting_uses(node, rel: str) -> list[Use]:
 
 
 def check(sub: Submission) -> list[dict]:
-    """Issue rows for missing ids, own ids read as Kodi's, ranges, unused ids and raw text."""
+    """Issue rows for string ids and raw text; adds a notice for the ids it could not check."""
     source_rel = source_path(sub)
     parsed = read(sub.abs(source_rel)) if source_rel else None
     found, computed = uses(sub)
@@ -181,6 +182,7 @@ def check(sub: Submission) -> list[dict]:
     if not source_rel or parsed is None:
         return rows
     defined = {int(k): entry for k, entry in parsed[0].items()}
+    sub.notices += _unchecked_notices(found, defined)
     core = _core_ids()[sub.release]
     reported = set()
     for use in found:
@@ -212,6 +214,16 @@ def check(sub: Submission) -> list[dict]:
                          f"String {string_id} is never used") for string_id, entry in sorted(defined.items())
                  if string_id not in used]
     return rows
+
+
+def _unchecked_notices(found: list[Use], defined: dict) -> list[str]:
+    """One notice per call passing ids the add-on lacks to unscanned code, naming the ids."""
+    by_call: dict[str, set[int]] = {}
+    for use in found:
+        if use.source == UNSEEN and use.string_id not in defined:
+            by_call.setdefault(use.call, set()).add(use.string_id)
+    return [f"Strings {', '.join(map(str, sorted(ids)))} are not in en_gb's strings.po and {call} passes them on "
+            f"to code that was not scanned, so they were not checked" for call, ids in sorted(by_call.items())]
 
 
 def _id_literals(sub: Submission) -> set[int]:
