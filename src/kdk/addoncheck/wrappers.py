@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import ast
 import os
+import sys
+
+from .practices import KODI_MODULES
 
 SOURCE_ADDON = "addon"
 SOURCE_KODI = "kodi"
 SOURCE_BOTH = "both"
+SOURCE_UNKNOWN = "unknown"
 
 _LOOKUP = "getLocalizedString"
+
+# modules a wrapper can pass its id to without the string coming from them
+_PLAIN_MODULES = KODI_MODULES | set(sys.stdlib_module_names)
 
 
 def lookup_source(callee):
@@ -193,6 +200,26 @@ class Resolver:
                 return found
         return None
 
+    def _outside(self, path, callee):
+        """True when the call reaches a name imported from unscanned code, Kodi and Python aside."""
+        facts = self.facts.get(path)
+        head = callee.split(".")[0]
+        if not facts or head not in facts.imports:
+            return False
+        module, level = facts.imports[head][:2]
+        plain = not level and module.split(".")[0] in _PLAIN_MODULES
+        return not plain and self._imported(path, head)[0] is None
+
+    def _combined(self, path, calls, known):
+        """Strings a wrapper's calls read; unknown if it also hands the id to unscanned code."""
+        sources = {self.source(path, callee) for callee in calls} | {known}
+        sources.discard(None)
+        if sources and any(self._outside(path, callee) for callee in calls):
+            return SOURCE_UNKNOWN
+        if SOURCE_UNKNOWN in sources:
+            return SOURCE_UNKNOWN
+        return next(iter(sources)) if len(sources) == 1 else SOURCE_BOTH if sources else None
+
     def _settle(self):
         """Settle every candidate against the others until nothing changes."""
         pending = [(path, name, calls, False) for path, f in self.facts.items()
@@ -203,10 +230,7 @@ class Resolver:
             changed = False
             for path, name, calls, is_attr in pending:
                 table, key = (self.attrs, name) if is_attr else (self.names, (path, name))
-                sources = {self.source(path, callee) for callee in calls} - {None}
-                sources.add(table.get(key))
-                sources.discard(None)
-                source = next(iter(sources)) if len(sources) == 1 else SOURCE_BOTH if sources else None
+                source = self._combined(path, calls, table.get(key))
                 if source and table.get(key) != source:
                     table[key] = source
                     changed = True

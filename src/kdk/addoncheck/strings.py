@@ -15,7 +15,7 @@ from .names import file_names
 from .rules import finding
 from .submission import PARSER, Submission
 from .translations import FORMAT, PERCENT, PERCENT_MAP, Formatting, read, source_path
-from .wrappers import SOURCE_ADDON, SOURCE_KODI, FileFacts, Resolver, callee_text
+from .wrappers import SOURCE_ADDON, SOURCE_KODI, SOURCE_UNKNOWN, FileFacts, Resolver, callee_text
 
 ADDON_RANGES = ((30000, 30999), (32000, 32999))
 SKIN_RANGE = (31000, 31999)
@@ -99,7 +99,7 @@ def _python_uses(sub: Submission) -> tuple[list[Use], bool]:
                 continue
             arg = node.args[0] if node.args else None
             if isinstance(arg, ast.Constant) and isinstance(arg.value, int) and not isinstance(arg.value, bool):
-                source = {SOURCE_ADDON: OWN, SOURCE_KODI: KODI}.get(where, OWN_THEN_KODI)
+                source = {SOURCE_ADDON: OWN, SOURCE_KODI: KODI, SOURCE_UNKNOWN: ELSEWHERE}.get(where, OWN_THEN_KODI)
                 found.append(Use(arg.value, source, rel, node.lineno, _formatting(node, parents)))
             else:
                 computed = True

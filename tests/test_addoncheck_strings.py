@@ -29,6 +29,22 @@ class TestMissing(AddonCase):
         rows = self.rows(code(body), "strings.missing")
         self.assertEqual(sorted(r["subject"] for r in rows), ["32005", "32006", "32007"])
 
+    def test_wrapper_handing_ids_to_a_dependency(self):
+        """Ids a wrapper may hand a dependency go unreported; Kodi and Python calls don't count."""
+        package = "resources/lib/sync_test/"
+        files = {**code("from sync_test.localization import get_localized, logged\n"
+                        "a = get_localized(32044)\nb = get_localized(172)\nc = logged(32007)\n"),
+                 package + "__init__.py": "",
+                 package + "localization.py": (
+                     "import logging\nimport xbmc\nimport xbmcaddon\n"
+                     "from tmdbhelper.lib.addon.plugin import get_localized as get_core_localized\n"
+                     "ADDON = xbmcaddon.Addon()\nLOCALIZED_IDS = (32000,)\n"
+                     "def get_localized(localize_int=0):\n    if localize_int in LOCALIZED_IDS:\n"
+                     "        return ADDON.getLocalizedString(localize_int)\n"
+                     "    return get_core_localized(localize_int)\n"
+                     "def logged(i):\n    xbmc.log(i)\n    logging.debug(i)\n    return ADDON.getLocalizedString(i)\n")}
+        self.assertEqual([r["subject"] for r in self.rows(files, "strings.missing")], ["32007"])
+
     def test_settings_fall_back_to_kodi(self):
         """A settings id Kodi defines is fine; one nobody defines is an error."""
         files = clean_files()
