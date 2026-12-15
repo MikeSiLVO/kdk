@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import json
-import copy
 import logging
 from typing import Any
 
@@ -13,6 +12,7 @@ from lxml.etree import XMLSyntaxError
 from ..utils.infobool import info_name_sets
 from ..utils.xml import get_root_from_file
 from ..addon.addon import Addon
+from .checker import template_maps
 
 logger = logging.getLogger(__name__)
 
@@ -75,34 +75,7 @@ class LoaderMixin:
             [i.find("code").text, i.find("help").text] for i in conditions_elem
         ] if conditions_elem is not None else []
 
-        for include in self.template_root.xpath("//include[@name]"):
-            for node in self.template_root.xpath("//include[not(@*)]"):
-                if node.text == include.attrib.get("name"):
-                    for child in include.getchildren():
-                        node.getparent().append(copy.deepcopy(child))
-                    node.getparent().remove(node)
-            self.template_root.remove(include)
-
-        self.template_attribs = {}
-        self.template_values = {}
-        for template in self.template_root:
-            ctype = template.attrib.get("type")
-            if not ctype:
-                continue
-
-            attribs = {}
-            for k, v in template.attrib.items():
-                if k == "type":
-                    continue
-                attribs[k] = v
-
-            for i in template.iterchildren():
-                attribs[i.tag] = i.attrib
-
-            self.template_attribs[ctype] = attribs
-            self.template_values[template.attrib.get("type")] = {
-                i.tag: i.text for i in template.iterchildren()
-            }
+        self.template_attribs, self.template_values = template_maps(self.template_root)
 
     def init_addon(self, path):
         """Initialize the addon, noting Kodi data that fails to load and recording the bad XML."""
