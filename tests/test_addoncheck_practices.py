@@ -188,6 +188,16 @@ class TestHabits(AddonCase):
         self.assertEqual([(r["line"], r["subject"]) for r in self.rows(code(body), "py.special")],
                          [(3, "special://profile/addon_data/script.test"), (7, "special://temp/x")])
 
+    def test_special_path_under_several_imported_names(self):
+        """A row for a path several imported names hold always gives the first by alphabet."""
+        names = ["THUMBS", "CACHE", "MOVIES", "ART", "LOGS", "SHOWS"]
+        files = code(f"from resources.lib.paths import {', '.join(names)}\n" + "".join(f"open({n})\n" for n in names))
+        files["resources/lib/paths.py"] = ("import os\nBASE = 'special://profile/addon_data/script.test'\n" +
+                                           "".join(f"{n} = os.path.join(BASE, '{n}')\n" for n in names))
+        rows = [r for r in self.rows(files, "py.special") if r["file"].endswith("main.py")]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("which ART holds", rows[0]["message"])
+
     def test_analytics(self):
         """An analytics endpoint in a string is an error; an ordinary API host is not."""
         body = ("URL = 'https://www.google-analytics.com/collect'\nMP = 'https://api.mixpanel.com/track'\n"

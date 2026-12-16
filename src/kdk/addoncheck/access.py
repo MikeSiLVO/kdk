@@ -190,7 +190,7 @@ def _follow(sub: Submission, target: Callable[[Submission, str], tuple[str, str]
                 if (rel, source) not in flows:
                     flows[(rel, source)] = _flow(contexts[rel], source, calls)
                 flow = flows[(rel, source)]
-                for name in flow.values | flow.functions:
+                for name in sorted(flow.values | flow.functions):
                     exports.setdefault((rel, name), (source, name in flow.functions))
         if len(exports) == before:
             break
