@@ -38,6 +38,20 @@ class TestPluginCode(AddonCase):
         rows = self.rows(plugin_files("import xbmcplugin\n" + body), "plugin.", folder=PLUGIN)
         self.assertEqual([(r["rule"], r["subject"]) for r in rows], [("plugin.view-mode", "Container.SetSortMethod")])
 
+    def test_view_mode_in_script_code(self):
+        """A view only the script entry forces passes; one the plugin entry imports is an error."""
+        files = plugin_files()
+        files["addon.xml"] = files["addon.xml"].replace(
+            '<extension point="xbmc.addon.metadata">',
+            '<extension point="xbmc.python.script" library="script.py"/>\n<extension point="xbmc.addon.metadata">')
+        files["script.py"] = "from resources.lib import sync, shared\n"
+        files["resources/lib/sync.py"] = HEADER + 'xbmc.executebuiltin("Container.SetViewMode(5)")\n'
+        files["resources/lib/shared.py"] = files["resources/lib/sync.py"]
+        files["default.py"] = "from resources.lib import shared\n"
+        rows = self.rows(files, "plugin.", folder=PLUGIN)
+        self.assertEqual([(r["rule"], r["file"].rsplit("/", 1)[-1]) for r in rows],
+                         [("plugin.view-mode", "shared.py")])
+
     def test_script_is_left_alone(self):
         """A script add-on may force a view or play directly."""
         files = {**clean_files(), "resources/lib/main.py": HEADER + 'xbmc.executebuiltin("Container.SetViewMode(5)")'

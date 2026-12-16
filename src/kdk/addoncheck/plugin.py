@@ -37,18 +37,11 @@ def check(sub: Submission) -> list[dict]:
     rows = _invoker_rows(sub)
     listitems = []
     for rel, tree in sub.own_code().items():
+        rows += _forced_rows(sub, rel, tree)
         names = file_names(sub, rel)
         parents = _parents_of(sub, rel)
         for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                forced = VIEW_MODE.search(node.value)
-                if forced:
-                    builtin, what, reason = FORCED[forced.group(1).lower()]
-                    rows.append(finding("plugin.view-mode", sub.abs(rel), node.lineno, builtin,
-                                        f"{builtin} overrides the {what} the user picked for this list; {reason}"
-                                        f"Kodi already remembers the {what} the user picks for each list, so the "
-                                        f"Kodi repo asks plugins to leave it to the user, even behind a setting"))
-            elif isinstance(node, ast.Call):
+            if isinstance(node, ast.Call):
                 called = names.call(node)
                 if called == "xbmc.Player.play" and not _without_handle(node, parents) and \
                         rel not in _other_entries_only(sub) and not _action_only(sub, node, parents):
@@ -65,6 +58,24 @@ def check(sub: Submission) -> list[dict]:
         rows.append(finding("plugin.listitem-offscreen", sub.abs(rel), line, "xbmcgui.ListItem",
                             f"A ListItem made without offscreen=True takes Kodi's GUI lock in every setter, which "
                             f"slows the listing while Kodi draws; pass offscreen=True{count}"))
+    return rows
+
+
+def _forced_rows(sub: Submission, rel: str, tree: ast.Module) -> list[dict]:
+    """Rows for the views and sorts a file forces; none for a file only other entries reach."""
+    if rel in _other_entries_only(sub):
+        return []
+    rows = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+            continue
+        forced = VIEW_MODE.search(node.value)
+        if forced:
+            builtin, what, reason = FORCED[forced.group(1).lower()]
+            rows.append(finding("plugin.view-mode", sub.abs(rel), node.lineno, builtin,
+                                f"{builtin} overrides the {what} the user picked for this list; {reason}"
+                                f"Kodi already remembers the {what} the user picks for each list, so the "
+                                f"Kodi repo asks plugins to leave it to the user, even behind a setting"))
     return rows
 
 
