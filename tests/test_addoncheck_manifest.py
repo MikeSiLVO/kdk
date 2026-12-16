@@ -241,6 +241,14 @@ class TestMetadata(AddonCase):
         self.assertEqual(sorted((r["subject"], r["severity"]) for r in rows),
                          [("description", "warning"), ("website", "error")])
 
+    def test_address_written_against_spam(self):
+        """An email or forum value that is no valid URL leaves the other checks running."""
+        meta = METADATA.replace("https://forum.kodi.tv/showthread.php?tid=12345", "[none]")
+        meta += "\n    <email>admin [at] site {dot} org</email>\n    <website>https://example.com</website>"
+        files = clean_files(metadata=meta)
+        self.assertEqual(self.rules(files, "kdk."), [])
+        self.assertEqual([r["subject"] for r in self.rows(files, "addon.placeholder")], ["website"])
+
     def test_name_with_kodi(self):
         """Kodi as a word in the name is a hint; a module is left alone."""
         self.assertEqual(self.rules(clean_files(name="Kodi Helper"), "addon.name"), ["addon.name-kodi"])

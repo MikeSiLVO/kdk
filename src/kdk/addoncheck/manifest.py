@@ -6,7 +6,7 @@ import copy
 import os
 import re
 from collections import defaultdict
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import ParseResult, parse_qs, urlparse
 
 from lxml import etree as ET
 from lxml.etree import XMLSchema
@@ -354,9 +354,17 @@ def _news_rows(sub: Submission, meta) -> list[dict]:
     return rows
 
 
+def _parsed_link(text: str) -> ParseResult:
+    """A link's parts, https assumed; all empty when it is no valid URL, as in name [at] host."""
+    try:
+        return urlparse(text if "://" in text else "https://" + text)
+    except ValueError:
+        return urlparse("")
+
+
 def _forum_thread(url: str) -> bool:
     """True unless the link is on forum.kodi.tv and is not a thread."""
-    parsed = urlparse(url if "://" in url else "https://" + url)
+    parsed = _parsed_link(url)
     if (parsed.hostname or "").lower() not in ("forum.kodi.tv", "www.forum.kodi.tv"):
         return True
     path = parsed.path or "/"
@@ -376,7 +384,7 @@ def _placeholder_rows(sub: Submission, meta) -> list[dict]:
     for tag in URL_TAGS:
         for node in meta.findall(tag):
             value = (node.text or "").strip()
-            host = (urlparse(value if "://" in value else "https://" + value).hostname or "").lower()
+            host = (_parsed_link(value).hostname or "").lower()
             if host in PLACEHOLDER_HOSTS or host.endswith(tuple("." + h for h in PLACEHOLDER_HOSTS)) or \
                     _placeholder(value):
                 rows.append(finding("addon.placeholder", sub.xml_path, node.sourceline, tag,
