@@ -46,8 +46,38 @@ class TestMissing(AddonCase):
                      "def logged(i):\n    xbmc.log(i)\n    logging.debug(i)\n    return ADDON.getLocalizedString(i)\n")}
         self.assertEqual([r["subject"] for r in self.rows(files, "strings.missing")], ["32007"])
         notices = [n for n in self.run_check(files)["notices"] if n.startswith("Strings ")]
-        self.assertEqual(notices, ["Strings 172, 32044 are not in en_gb's strings.po and get_localized passes them "
-                                   "on to code that was not scanned, so they were not checked"])
+        self.assertEqual(notices, ["Strings 172, 32044 are not in en_gb's strings.po and get_localized also looks "
+                                   "outside the add-on, so they were not checked"])
+
+    def test_another_addons_strings(self):
+        """Ids read from another add-on's strings are left alone, however its Addon() is reached."""
+        body = ("OTHER = 'script.strings'\n"
+                "def text(i):\n    return xbmcaddon.Addon('script.strings').getLocalizedString(i)\n"
+                "class Labels:\n    def __init__(self):\n        self.addon = xbmcaddon.Addon(id=OTHER)\n"
+                "    def title(self):\n        return self.addon.getLocalizedString(32005)\n"
+                "def alias():\n    s = xbmcaddon.Addon(OTHER).getLocalizedString\n    return s(32006)\n"
+                "def named():\n    addon = xbmcaddon.Addon(OTHER)\n    return addon.getLocalizedString(32007)\n"
+                "a = text(32008)\n")
+        self.assertEqual(self.rows(code(body), "strings.missing"), [])
+
+    def test_own_strings_by_id_or_beside_another_addon(self):
+        """The add-on's own id, an untraced one and a name another function reuses still count."""
+        body = ("ID = 'script.test'\nimport settings\n"
+                "a = xbmcaddon.Addon('script.test').getLocalizedString(32005)\n"
+                "b = xbmcaddon.Addon(id=ID).getLocalizedString(32006)\n"
+                "c = xbmcaddon.Addon(settings.ID).getLocalizedString(32007)\n"
+                "def other():\n    addon = xbmcaddon.Addon('script.strings')\n    return addon.getLocalizedString(1)\n"
+                "def own():\n    addon = xbmcaddon.Addon()\n    return addon.getLocalizedString(32008)\n")
+        self.assertEqual(sorted(r["subject"] for r in self.rows(code(body), "strings.missing")),
+                         ["32005", "32006", "32007", "32008"])
+
+    def test_wrapper_of_own_and_another_addons_strings(self):
+        """Missing ids a wrapper looks up in its own and another add-on's strings are a notice."""
+        files = code("def text(i):\n    return xbmcaddon.Addon().getLocalizedString(i) or "
+                     "xbmcaddon.Addon('script.strings').getLocalizedString(i)\na = text(32005)\nb = text(32000)\n")
+        self.assertEqual(self.rows(files, "strings.missing"), [])
+        self.assertIn("Strings 32005 are not in en_gb's strings.po and text also looks outside the add-on, so they "
+                      "were not checked", self.run_check(files)["notices"])
 
     def test_settings_fall_back_to_kodi(self):
         """A settings id Kodi defines is fine; one nobody defines is an error."""
@@ -103,6 +133,13 @@ class TestLookups(AddonCase):
         self.assertEqual([r["subject"] for r in self.rows(files, "strings.unused")], ["32001"])
         files = {**files, "resources/lib/main.py": "import xbmcaddon\nn = 1\nxbmcaddon.Addon().getLocalizedString(n)\n"}
         self.assertEqual(self.rules(files, "strings.unused"), [])
+
+    def test_unused_beside_computed_ids_of_another_addon(self):
+        """Computed ids read from another add-on's strings do not hide the add-on's unused ones."""
+        files = {**clean_files(), EN_GB: defined(32000, 32001),
+                 "resources/lib/main.py": "import xbmcaddon\nn = 1\n"
+                                          "xbmcaddon.Addon('script.strings').getLocalizedString(n)\n"}
+        self.assertEqual([r["subject"] for r in self.rows(files, "strings.unused")], ["32001"])
 
     def test_ids_in_a_table(self):
         """An id held in a dict counts as used without a missing row; another id stays unused."""

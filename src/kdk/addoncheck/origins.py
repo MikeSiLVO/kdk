@@ -26,9 +26,14 @@ DEPTH = 12
 
 def origin(sub: Submission, rel: str, expr: ast.AST) -> str:
     """URL when a plugin URL parameter reaches it, OWN for only own text, else UNKNOWN."""
+    return finder(sub).of(rel, expr, 0, set())
+
+
+def finder(sub: Submission) -> Origins:
+    """The run's one origin finder, made on first use."""
     if "origins" not in sub.shared:
         sub.shared["origins"] = Origins(sub)
-    return cast("Origins", sub.shared["origins"]).of(rel, expr, 0, set())
+    return cast("Origins", sub.shared["origins"])
 
 
 def _combined(kinds: list[str]) -> str:
@@ -78,14 +83,10 @@ class Origins:
         """Origin of a name: sys.argv, or every value the function or module binds it to."""
         if file_names(self.sub, rel).qualify(node) == "sys.argv":
             return URL
-        tree = self.sub.trees()[rel]
-        scope = self._scope(rel, node)
-        values = _bindings(scope, node.id)
-        if values == [] and scope is not tree:
-            values = _bindings(tree, node.id)
+        values = self.bindings(rel, node)
         if not values:
             return UNKNOWN
-        key = (rel, id(scope), node.id)
+        key = (rel, id(self._scope(rel, node)), node.id)
         if key in seen:
             return OWN
         return _combined([self.of(rel, value, depth, seen | {key}) for value in values])
@@ -99,11 +100,22 @@ class Origins:
         key = (rel, "self", node.attr)
         if key in seen:
             return OWN
-        values = [n.value for n in ast.walk(self.sub.trees()[rel])
-                  if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and n.value is not None and
-                  any(isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id in ("self", "cls")
-                      and t.attr == node.attr for t in (n.targets if isinstance(n, ast.Assign) else [n.target]))]
+        values = self.bindings(rel, node)
         return _combined([self.of(rel, v, depth, seen | {key}) for v in values]) if values else UNKNOWN
+
+    def bindings(self, rel: str, node: ast.AST) -> list[ast.expr]:
+        """Values a name is bound to in its function, else the module, or a self attribute's."""
+        tree = self.sub.trees()[rel]
+        if isinstance(node, ast.Name):
+            found = _bindings(self._scope(rel, node), node.id)
+            return (_bindings(tree, node.id) if found == [] else found) or []
+        if not (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and
+                node.value.id in ("self", "cls")):
+            return []
+        return [n.value for n in ast.walk(tree)
+                if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and n.value is not None and
+                any(isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id in ("self", "cls")
+                    and t.attr == node.attr for t in (n.targets if isinstance(n, ast.Assign) else [n.target]))]
 
     def _call(self, rel: str, node: ast.Call, depth: int, seen: set) -> str:
         """Origin of a call: parsed URL, number, setting, text call or what the function returns."""

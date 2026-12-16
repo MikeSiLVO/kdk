@@ -15,7 +15,7 @@ from .names import file_names
 from .rules import finding
 from .submission import PARSER, Submission
 from .translations import FORMAT, PERCENT, PERCENT_MAP, Formatting, read, source_path
-from .wrappers import SOURCE_ADDON, SOURCE_KODI, SOURCE_UNKNOWN, FileFacts, Resolver, callee_text
+from .wrappers import SOURCE_ADDON, SOURCE_KODI, SOURCE_OTHER, SOURCE_UNKNOWN, FileFacts, Resolver
 
 ADDON_RANGES = ((30000, 30999), (32000, 32999))
 SKIN_RANGE = (31000, 31999)
@@ -85,18 +85,19 @@ def uses(sub: Submission) -> tuple[list[Use], bool]:
 
 
 def _python_uses(sub: Submission) -> tuple[list[Use], bool]:
-    """String ids code reads by getLocalizedString, wrappers or macros; whether any is computed."""
+    """String ids code reads, bar another add-on's, by call or macro; whether any is computed."""
     trees = sub.own_code()
-    resolver = Resolver({sub.abs(rel): FileFacts(tree) for rel, tree in trees.items()})
+    facts = {sub.abs(rel): FileFacts(sub, rel) for rel in trees}
+    resolver = Resolver(facts)
     found, computed = [], False
     for rel, tree in trees.items():
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
-            text = callee_text(node.func)
+            text = facts[sub.abs(rel)].callee(node.func)
             where = resolver.source(sub.abs(rel), text) if text else None
-            if where is None:
+            if where in (None, SOURCE_OTHER):
                 continue
             arg = node.args[0] if node.args else None
             if isinstance(arg, ast.Constant) and isinstance(arg.value, int) and not isinstance(arg.value, bool):
@@ -217,13 +218,13 @@ def check(sub: Submission) -> list[dict]:
 
 
 def _unchecked_notices(found: list[Use], defined: dict) -> list[str]:
-    """One notice per call passing ids the add-on lacks to unscanned code, naming the ids."""
+    """One notice per call that may read ids the add-on lacks outside the add-on, naming the ids."""
     by_call: dict[str, set[int]] = {}
     for use in found:
         if use.source == UNSEEN and use.string_id not in defined:
             by_call.setdefault(use.call, set()).add(use.string_id)
-    return [f"Strings {', '.join(map(str, sorted(ids)))} are not in en_gb's strings.po and {call} passes them on "
-            f"to code that was not scanned, so they were not checked" for call, ids in sorted(by_call.items())]
+    return [f"Strings {', '.join(map(str, sorted(ids)))} are not in en_gb's strings.po and {call} also looks "
+            f"outside the add-on, so they were not checked" for call, ids in sorted(by_call.items())]
 
 
 def _id_literals(sub: Submission) -> set[int]:

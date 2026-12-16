@@ -6,14 +6,19 @@ import ast
 import os
 import sys
 
+from . import origins
+from .access import last_name
 from .practices import KODI_MODULES
 
 SOURCE_ADDON = "addon"
 SOURCE_KODI = "kodi"
 SOURCE_BOTH = "both"
+SOURCE_OTHER = "other"
 SOURCE_UNKNOWN = "unknown"
 
 _LOOKUP = "getLocalizedString"
+_OTHER_LOOKUP = "<other add-on>." + _LOOKUP
+_ALIAS_DEPTH = 3
 
 # modules a wrapper can pass its id to without the string coming from them
 _PLAIN_MODULES = KODI_MODULES | set(sys.stdlib_module_names)
@@ -23,6 +28,8 @@ def lookup_source(callee):
     """Which strings a direct getLocalizedString call reads, or None for any other call."""
     if callee.rsplit(".", 1)[-1] != _LOOKUP:
         return None
+    if callee == _OTHER_LOOKUP:
+        return SOURCE_OTHER
     # xbmc.getLocalizedString reads Kodi's tables; Addon().getLocalizedString only the add-on's
     return SOURCE_KODI if callee in ("xbmc." + _LOOKUP, _LOOKUP) else SOURCE_ADDON
 
@@ -40,6 +47,23 @@ def callee_text(node):
     else:
         return None
     return ".".join(reversed(parts))
+
+
+def _addon_id(sub, rel, call):
+    """Addon() call's id, as text or a name or self attribute set once to text; else empty."""
+    given = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == "id"), None)
+    values = origins.finder(sub).bindings(rel, given) if given is not None else []
+    if len(values) == 1:
+        given = values[0]
+    return given.value if isinstance(given, ast.Constant) and isinstance(given.value, str) else ""
+
+
+def _other_addon(sub, rel, node, depth=0):
+    """True for an Addon() of another add-on's id, or a name or self attribute only set to one."""
+    if isinstance(node, ast.Call):
+        return last_name(node) == "Addon" and _addon_id(sub, rel, node) not in ("", sub.addon_id)
+    values = origins.finder(sub).bindings(rel, node) if depth < _ALIAS_DEPTH else []
+    return bool(values) and all(_other_addon(sub, rel, value, depth + 1) for value in values)
 
 
 def _passes_param(call, param):
@@ -60,46 +84,53 @@ def _first_param(args, is_method):
     return names[0] if names else None
 
 
-def _forwarded_calls(body_nodes, param):
-    """Callee texts of every call in the body that takes the param as its first argument."""
-    found = []
-    if not param:
-        return found
-    for node in body_nodes:
-        for sub in ast.walk(node):
-            if isinstance(sub, ast.Call) and _passes_param(sub, param):
-                text = callee_text(sub.func)
-                if text:
-                    found.append(text)
-    return found
-
-
-def _assigned_calls(value):
-    """Callee texts a lambda or bound-method alias forwards to."""
-    if isinstance(value, ast.Lambda):
-        return _forwarded_calls([value.body], _first_param(value.args, False))
-    if isinstance(value, ast.Attribute):
-        text = callee_text(value)
-        return [text] if text else []
-    return []
-
-
 class FileFacts:
     """What one Python file says about wrappers: its own names, its methods and its imports."""
 
-    def __init__(self, tree):
+    def __init__(self, sub, rel):
+        self.sub = sub
+        self.rel = rel
         self.names = {}
         self.attrs = {}
         self.imports = {}
         self.stars = []
-        self._collect(tree, in_class=False)
+        self._collect(sub.trees()[rel], in_class=False)
+
+    def callee(self, node):
+        """Callee text of a call target; every lookup in another add-on's strings gets the same."""
+        if isinstance(node, ast.Attribute) and node.attr == _LOOKUP and \
+                _other_addon(self.sub, self.rel, node.value):
+            return _OTHER_LOOKUP
+        return callee_text(node)
+
+    def _forwarded_calls(self, body_nodes, param):
+        """Callee texts of every body call that takes the wrapper's id as its first argument."""
+        found = []
+        if not param:
+            return found
+        for node in body_nodes:
+            for inner in ast.walk(node):
+                if isinstance(inner, ast.Call) and _passes_param(inner, param):
+                    text = self.callee(inner.func)
+                    if text:
+                        found.append(text)
+        return found
+
+    def _assigned_calls(self, value):
+        """Callee texts a lambda or bound-method alias forwards to."""
+        if isinstance(value, ast.Lambda):
+            return self._forwarded_calls([value.body], _first_param(value.args, False))
+        if isinstance(value, ast.Attribute):
+            text = self.callee(value)
+            return [text] if text else []
+        return []
 
     def _collect(self, node, in_class):
         """Collect a scope's imports, and its wrappers as names or, in classes, as attrs."""
         for child in ast.iter_child_nodes(node):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if not (child.name.startswith("__") and child.name.endswith("__")):
-                    calls = _forwarded_calls(child.body, _first_param(child.args, in_class))
+                    calls = self._forwarded_calls(child.body, _first_param(child.args, in_class))
                     if calls:
                         table = self.attrs if in_class else self.names
                         table.setdefault(child.name, []).extend(calls)
@@ -107,7 +138,7 @@ class FileFacts:
             elif isinstance(child, ast.ClassDef):
                 self._collect(child, in_class=True)
             elif isinstance(child, ast.Assign):
-                calls = _assigned_calls(child.value)
+                calls = self._assigned_calls(child.value)
                 for target in child.targets if calls else ():
                     if isinstance(target, ast.Name):
                         table = self.attrs if in_class else self.names
@@ -211,14 +242,17 @@ class Resolver:
         return not plain and self._imported(path, head)[0] is None
 
     def _combined(self, path, calls, known):
-        """Strings a wrapper's calls read; unknown if it also hands the id to unscanned code."""
+        """Strings a wrapper's calls read; unknown for own plus another add-on's, or unscanned."""
         sources = {self.source(path, callee) for callee in calls} | {known}
         sources.discard(None)
-        if sources and any(self._outside(path, callee) for callee in calls):
+        if not sources:
+            return None
+        mixed = SOURCE_OTHER in sources and sources & {SOURCE_ADDON, SOURCE_BOTH}
+        if mixed or SOURCE_UNKNOWN in sources or any(self._outside(path, callee) for callee in calls):
             return SOURCE_UNKNOWN
-        if SOURCE_UNKNOWN in sources:
-            return SOURCE_UNKNOWN
-        return next(iter(sources)) if len(sources) == 1 else SOURCE_BOTH if sources else None
+        if SOURCE_OTHER in sources:
+            return SOURCE_OTHER
+        return next(iter(sources)) if len(sources) == 1 else SOURCE_BOTH
 
     def _settle(self):
         """Settle every candidate against the others until nothing changes."""
