@@ -14,7 +14,7 @@ from lxml import etree as ET
 from .names import file_names
 from .rules import finding
 from .submission import PARSER, Submission
-from .translations import FORMAT, PERCENT, PERCENT_MAP, Formatting, read, source_path
+from .translations import FORMAT, PERCENT, PERCENT_MAP, Entry, Formatting, read, source_path
 from .wrappers import SOURCE_ADDON, SOURCE_KODI, SOURCE_OTHER, SOURCE_UNKNOWN, FileFacts, Resolver
 
 ADDON_RANGES = ((30000, 30999), (32000, 32999))
@@ -209,12 +209,19 @@ def check(sub: Submission) -> list[dict]:
             rows.append(finding("strings.range", sub.abs(source_rel), entry.line, str(string_id),
                                 f"String {string_id} is outside 30000-30999 and 32000-32999, the ranges add-ons "
                                 f"use by convention"))
-    if not computed:
-        used = {use.string_id for use in found} | _id_literals(sub)
-        rows += [finding("strings.unused", sub.abs(source_rel), entry.line, str(string_id),
-                         f"String {string_id} is never used") for string_id, entry in sorted(defined.items())
-                 if string_id not in used]
-    return rows
+    return rows if computed else rows + _unused_rows(sub, source_rel, defined, found)
+
+
+def _unused_rows(sub: Submission, source_rel: str, defined: dict[int, Entry], found: list[Use]) -> list[dict]:
+    """Rows for strings nothing reads; one notice if the add-on has no script and reads none."""
+    used = {use.string_id for use in found} | _id_literals(sub)
+    if defined and used.isdisjoint(defined) and sub.entry_files.isdisjoint(sub.trees()):
+        sub.notices.append("The add-on has no script for Kodi to run and reads none of its own strings, so unused "
+                           "ones were not checked; other add-ons may read them")
+        return []
+    return [finding("strings.unused", sub.abs(source_rel), entry.line, str(string_id),
+                    f"String {string_id} is never used") for string_id, entry in sorted(defined.items())
+            if string_id not in used]
 
 
 def _unchecked_notices(found: list[Use], defined: dict) -> list[str]:

@@ -141,6 +141,22 @@ class TestLookups(AddonCase):
                                           "xbmcaddon.Addon('script.strings').getLocalizedString(n)\n"}
         self.assertEqual([r["subject"] for r in self.rows(files, "strings.unused")], ["32001"])
 
+    def test_unused_in_an_addon_that_only_holds_strings(self):
+        """A module that reads none of its strings gets one notice; a script gets the hints."""
+        files = {**clean_files(), EN_GB: defined(32000, 32001)}
+        del files["resources/settings.xml"]
+        self.assertEqual(len(self.rows(files, "strings.unused")), 2)
+        module = "script.module.test"
+        files["addon.xml"] = addon_xml(module).replace('"xbmc.python.script" library="default.py"',
+                                                       '"xbmc.python.module" library="lib"')
+        files["lib/__init__.py"] = files.pop("default.py")
+        self.assertEqual(self.rows(files, "strings.unused", folder=module), [])
+        notices = self.run_check(files, folder=module)["notices"]
+        self.assertEqual(len([n for n in notices if "reads none of its own strings" in n]), 1)
+        files[EN_GB] = PO_HEADER
+        notices = self.run_check(files, folder=module)["notices"]
+        self.assertEqual([n for n in notices if "reads none of its own strings" in n], [])
+
     def test_ids_in_a_table(self):
         """An id held in a dict counts as used without a missing row; another id stays unused."""
         files = {**clean_files(), EN_GB: defined(32000, 32001, 32002),
