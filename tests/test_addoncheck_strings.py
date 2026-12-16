@@ -169,6 +169,15 @@ class TestLookups(AddonCase):
         del files[EN_GB], files["resources/settings.xml"]
         self.assertEqual(self.rules(files, "lang.no-po"), ["lang.no-po"])
 
+    def test_no_po_with_only_kodi_or_other_addons_ids(self):
+        """Reading Kodi's strings or another add-on's needs no strings.po."""
+        files = code("def text(i):\n    if i < 30000:\n        return xbmc.getLocalizedString(i)\n"
+                     "    return xbmcaddon.Addon().getLocalizedString(i)\n"
+                     "a = xbmc.getLocalizedString(5)\nb = text(222)\n"
+                     "c = xbmcaddon.Addon('script.strings').getLocalizedString(32000)\n")
+        del files[EN_GB], files["resources/settings.xml"]
+        self.assertEqual(self.rules(files, "lang.no-po"), [])
+
 
 class TestHardcoded(AddonCase):
     """Text shown to users written in code or settings.xml."""

@@ -7,7 +7,7 @@ import functools
 import json
 import os
 import re
-from typing import NamedTuple, cast
+from typing import Container, NamedTuple, cast
 
 from lxml import etree as ET
 
@@ -175,7 +175,7 @@ def _setting_uses(node, rel: str) -> list[Use]:
 
 
 def check(sub: Submission) -> list[dict]:
-    """Issue rows for string ids and raw text; adds a notice for the ids it could not check."""
+    """Issue rows for string ids and raw text; adds notices for unchecked ids and unread strings."""
     source_rel = source_path(sub)
     parsed = read(sub.abs(source_rel)) if source_rel else None
     found, computed = uses(sub)
@@ -184,12 +184,9 @@ def check(sub: Submission) -> list[dict]:
         return rows
     defined = {int(k): entry for k, entry in parsed[0].items()}
     sub.notices += _unchecked_notices(found, defined)
-    core = _core_ids()[sub.release]
     reported = set()
     for use in found:
-        missing = (use.source == OWN and use.string_id not in defined) or \
-                  (use.source == OWN_THEN_KODI and use.string_id not in defined and use.string_id not in core)
-        if missing and (use.string_id, use.rel) not in reported:
+        if missing(sub, use, defined) and (use.string_id, use.rel) not in reported:
             reported.add((use.string_id, use.rel))
             rows.append(finding("strings.missing-id", sub.abs(use.rel), use.line, str(use.string_id),
                                 f"String {use.string_id} is used but not in en_gb's strings.po, so it shows "
@@ -210,6 +207,12 @@ def check(sub: Submission) -> list[dict]:
                                 f"String {string_id} is outside 30000-30999 and 32000-32999, the ranges add-ons "
                                 f"use by convention"))
     return rows if computed else rows + _unused_rows(sub, source_rel, defined, found)
+
+
+def missing(sub: Submission, use: Use, defined: Container[int]) -> bool:
+    """True when a read of own strings has an undefined id, in Kodi's too if it falls back."""
+    return use.string_id not in defined and (
+        use.source == OWN or use.source == OWN_THEN_KODI and use.string_id not in _core_ids()[sub.release])
 
 
 def _unused_rows(sub: Submission, source_rel: str, defined: dict[int, Entry], found: list[Use]) -> list[dict]:

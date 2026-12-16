@@ -9,7 +9,7 @@ from ..libs.addon.translations import strings_po_faults
 from ..libs.validation.label import _PO_EFFECTS, _PO_PROBLEMS
 from ..libs.validation.repo import LANG_CODE, ValidationRepo
 from .rules import finding
-from .strings import uses
+from .strings import missing, uses
 from .submission import Submission
 
 BASE = "resources/language"
@@ -57,7 +57,7 @@ def check(sub: Submission) -> list[dict]:
                             "There is no resource.language.en_gb folder; Kodi falls back to it for every string a "
                             "translation lacks"))
     if not po_files:
-        read_ids = uses(sub)[0]
+        read_ids = [use for use in uses(sub)[0] if missing(sub, use, ())]
         if "resources/settings.xml" in sub.files or read_ids:
             where = read_ids[0].rel if read_ids else "resources/settings.xml"
             rows.append(finding("lang.no-po", sub.abs(where), read_ids[0].line if read_ids else 0, "strings.po",
