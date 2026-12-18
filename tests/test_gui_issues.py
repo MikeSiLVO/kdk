@@ -9,17 +9,28 @@ def _issue(file, line, severity="warning", message="m", **extra):
 
 
 def test_bucket_sorts_muted_errors_and_include_warnings_apart():
-    """Muted wins, then errors, then warnings split by whether an include produced them."""
+    """Muted wins, then errors and hints, then warnings split by whether an include made them."""
     assert issues.bucket(_issue("a", 1, muted=True)) == "muted"
     assert issues.bucket(_issue("a", 1, "error", include_name="X")) == "error"
+    assert issues.bucket(_issue("a", 1, "hint", include_name="X")) == "hint"
     assert issues.bucket(_issue("a", 1, include_name="X")) == "include"
     assert issues.bucket(_issue("a", 1)) == "warning"
+
+
+def test_hints_sort_group_and_count_after_warnings():
+    """Hints sort after warnings, head their own severity group, and count apart in others."""
+    rows = issues.build_rows({"C": [_issue("/s/A.xml", 1, "hint"), _issue("/s/A.xml", 2),
+                                    _issue("/s/A.xml", 3, "error")]}, merge=False)
+    assert [r.severity for r in issues.sort_rows(rows, None, False)] == ["error", "warning", "hint"]
+    assert [g.name for g in issues.group_rows(rows, "severity", [])] == ["Errors", "Warnings", "Hints"]
+    (group,) = issues.group_rows(rows, "category", ["C"])
+    assert (group.errors, group.warnings, group.hints, group.muted) == (1, 1, 1, 0)
 
 
 def test_counts_and_shown_issues_follow_the_search_text():
     """Counts and shown rows only cover issues the search matches, case ignored."""
     run = {"Fonts": [_issue("/s/Font.xml", 3, "error", "Bad font"), _issue("/s/Home.xml", 9, message="Other")]}
-    assert issues.counts(run, "FONT") == {"error": 1, "warning": 0, "include": 0, "muted": 0}
+    assert issues.counts(run, "FONT") == {"error": 1, "warning": 0, "hint": 0, "include": 0, "muted": 0}
     assert issues.shown_issues(run, {"warning"}, "") == {"Fonts": [run["Fonts"][1]]}
     assert issues.shown_issues(run, {"error", "warning"}, "home") == {"Fonts": [run["Fonts"][1]]}
 

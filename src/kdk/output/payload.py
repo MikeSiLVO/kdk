@@ -16,15 +16,15 @@ LEAD_KEYS = ("file", "line", "rule", "subject")
 
 
 def counts(issues):
-    """Error, warning and muted totals across a `{category: [issue]}` map."""
+    """Error, warning, hint and muted totals across a `{category: [issue]}` map."""
     flat = [i for rows in issues.values() for i in rows]
     return severity_counts(flat)
 
 
 def severity_counts(rows):
-    """Error, warning and muted totals for a flat list of issues; muted ones count only as muted."""
+    """Error, warning, hint and muted totals of a flat list of issues, muted rows only as muted."""
     by_severity = Counter("muted" if i.get("muted") else i.get("severity") for i in rows)
-    return by_severity[SEVERITY_ERROR], by_severity[SEVERITY_WARNING], by_severity["muted"]
+    return by_severity[SEVERITY_ERROR], by_severity[SEVERITY_WARNING], by_severity[SEVERITY_HINT], by_severity["muted"]
 
 
 def unmuted(issues):
@@ -73,8 +73,7 @@ def render_error(message):
 
 def render_json(result, issues):
     """Machine-readable payload of the run's issues, muted ones too, with versions and notices."""
-    total_errors, total_warnings, total_muted = counts(issues)
-    hints = sum(i.get("severity") == SEVERITY_HINT and not i.get("muted") for rows in issues.values() for i in rows)
+    total_errors, total_warnings, hints, total_muted = counts(issues)
     return {
         "format_version": FORMAT_VERSION,
         "kdk_version": __version__,

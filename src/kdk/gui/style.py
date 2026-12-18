@@ -54,6 +54,7 @@ TOGGLE_STYLE = (
 _SEVERITY_COLORS = {
     "error": (("#45201f", "#ffa49e"), ("#fbe1df", "#a3241d")),
     "warning": (("#3d3115", "#f6cd72"), ("#fdf0cf", "#7a5200")),
+    "hint": (("#16304d", "#9cc8ff"), ("#ddebfb", "#1a5aa8")),
     "muted": (("#2c3036", "#a3a9b3"), ("#e6e7ea", "#555b63")),
 }
 
@@ -91,6 +92,6 @@ def is_dark(widget: QWidget) -> bool:
 
 
 def severity_colors(kind: str, dark: bool) -> tuple[str, str]:
-    """Background and text color of an error, warning or muted pill, for a dark or light palette."""
+    """Background and text color of a severity or muted pill, for a dark or light palette."""
     dark_pair, light_pair = _SEVERITY_COLORS[kind]
     return dark_pair if dark else light_pair

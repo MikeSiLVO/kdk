@@ -47,10 +47,12 @@ DEFAULT_HIDDEN: tuple[str, ...] = ("rule", "include")
 HEADING_COLUMN = issues.COLUMNS[0]
 DEFAULT_SHOWN: tuple[str, ...] = ("error", "warning")
 NAMED_BY_GROUP = ("file", "rule")
-BUCKET_LABELS = {"error": "Errors", "warning": "Warnings", "include": "Include warnings", "muted": "Muted"}
+BUCKET_LABELS = {"error": "Errors", "warning": "Warnings", "hint": "Hints", "include": "Include warnings",
+                 "muted": "Muted"}
 BUCKET_TIPS = {
     "error": "Show errors",
     "warning": "Show warnings",
+    "hint": "Show hints: findings that break nothing in Kodi but may be a mistake",
     "include": "Show warnings that come from include content",
     "muted": "Show rows a kdk-ignore comment mutes",
 }
@@ -65,10 +67,10 @@ def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 
 
-def _count_parts(errors: int, warnings: int, muted: int) -> list[tuple[str, str]]:
+def _count_parts(errors: int, warnings: int, hints: int, muted: int) -> list[tuple[str, str]]:
     """Text and severity of each nonzero count, most severe first."""
     parts = ((errors, _plural(errors, "error"), "error"), (warnings, _plural(warnings, "warning"), "warning"),
-             (muted, f"{muted} muted", "muted"))
+             (hints, _plural(hints, "hint"), "hint"), (muted, f"{muted} muted", "muted"))
     return [(text, kind) for count, text, kind in parts if count]
 
 
@@ -180,7 +182,7 @@ class _HeadingDelegate(QStyledItemDelegate):
         if not heading:
             super().paint(painter, option, index)
             return
-        name, errors, warnings, muted, total_only = heading
+        name, errors, warnings, hints, muted, total_only = heading
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         opt.text = ""
@@ -207,7 +209,7 @@ class _HeadingDelegate(QStyledItemDelegate):
         small = QFont(opt.font)
         small.setPointSizeF(small.pointSizeF() - 1.5)
         small_metrics = QFontMetrics(small)
-        count = str(errors + warnings + muted)
+        count = str(errors + warnings + hints + muted)
         pill = QRectF(x, rect.center().y() - small_metrics.height() / 2 - 1,
                       small_metrics.horizontalAdvance(count) + 14, small_metrics.height() + 2)
         painter.setPen(Qt.PenStyle.NoPen)
@@ -220,7 +222,7 @@ class _HeadingDelegate(QStyledItemDelegate):
 
         if not total_only:
             painter.setFont(opt.font)
-            for text, kind in _count_parts(errors, warnings, muted):
+            for text, kind in _count_parts(errors, warnings, hints, muted):
                 painter.setPen(QColor(severity_colors(kind, dark)[1]))
                 painter.drawText(QRectF(x, rect.top(), max(rect.right() - x, 0), rect.height()), middle, text)
                 x += opt.fontMetrics.horizontalAdvance(text) + 14
@@ -951,7 +953,7 @@ class KdkApp(QMainWindow):
         self._remember_skin(self._skin)
         self._refresh_tree()
         tally = issues.counts(result["issues"], "")
-        parts = _count_parts(tally["error"], tally["warning"] + tally["include"], tally["muted"])
+        parts = _count_parts(tally["error"], tally["warning"] + tally["include"], tally["hint"], tally["muted"])
         counts = ", ".join(text for text, _kind in parts) or "no issues"
         self.run_summary.setText(f"Validated {datetime.now():%H:%M}   |   {counts}   |   {result['duration']:.1f} s")
         self.statusBar().showMessage(f"Done: {counts}", 5000)
@@ -1062,13 +1064,14 @@ class KdkApp(QMainWindow):
     def _group_item(group: issues.Group, grouping: str, skin_path: str) -> QStandardItem:
         """Heading for a group: name, then counts by severity, or the total when grouped by it."""
         name = relative(group.name, skin_path) if grouping == "file" else group.name
+        tally = (group.errors, group.warnings, group.hints, group.muted)
         if grouping == "severity":
-            counts = str(group.errors + group.warnings + group.muted)
+            counts = str(sum(tally))
         else:
-            counts = ", ".join(text for text, _kind in _count_parts(group.errors, group.warnings, group.muted))
+            counts = ", ".join(text for text, _kind in _count_parts(*tally))
         item = QStandardItem(f"{name}   {counts}")
         item.setData(group.name, GROUP_ROLE)
-        item.setData((name, group.errors, group.warnings, group.muted, grouping == "severity"), HEADING_ROLE)
+        item.setData((name, *tally, grouping == "severity"), HEADING_ROLE)
         item.setEditable(False)
         return item
 
@@ -1076,7 +1079,7 @@ class KdkApp(QMainWindow):
     def _row_cells(row: issues.Row, skin_path: str) -> list[QStandardItem]:
         """Cells for one row, the row itself stored on the first."""
         issue = row.issue
-        kind = "muted" if issue.get("muted") else "error" if row.is_error else "warning"
+        kind = row.kind
         path = relative(issue.get("file", ""), skin_path)
         lines = row.lines
         line_text = ", ".join(map(str, lines[:2])) + (f" +{len(lines) - 2}" if len(lines) > 2 else "")

@@ -130,7 +130,7 @@ class DetailPane(QScrollArea):
         if row is None:
             return
         issue = row.issue
-        kind = "muted" if issue.get("muted") else "error" if row.is_error else "warning"
+        kind = row.kind
         background, color = severity_colors(kind, is_dark(self))
         self.severity.setText(kind.upper())
         self.severity.setStyleSheet(f"background: {background}; color: {color}; border-radius: 9px;"

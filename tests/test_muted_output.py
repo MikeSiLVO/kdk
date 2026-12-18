@@ -56,9 +56,9 @@ def test_same_finding_unmuted_fails_the_strict_run(tmp_path):
 def test_counts_keep_muted_apart():
     """A muted issue counts only as muted, whatever its severity."""
     rows = [{"severity": "error"}, {"severity": "warning", "muted": {"line": 1, "reason": ""}},
-            {"severity": "warning"}]
+            {"severity": "warning"}, {"severity": "hint"}]
 
-    assert severity_counts(rows) == (1, 1, 1)
+    assert severity_counts(rows) == (1, 1, 1, 1)
 
 
 def test_unmuted_drops_muted_rows_and_emptied_categories():
@@ -71,8 +71,9 @@ def test_unmuted_drops_muted_rows_and_emptied_categories():
 
 def test_count_cells_puts_muted_last():
     """The muted count follows the others in the same cell, and leads when nothing else is there."""
-    assert count_cells(1, 0, 2) == ("[red]1[/]", "[red]error[/], [dim]2 muted[/]")
-    assert count_cells(0, 0, 3) == ("[dim]3[/]", "[dim]muted[/]")
+    assert count_cells(1, 0, 0, 2) == ("[red]1[/]", "[red]error[/], [dim]2 muted[/]")
+    assert count_cells(0, 0, 4, 3) == ("[blue]4[/]", "[blue]hints[/], [dim]3 muted[/]")
+    assert count_cells(0, 0, 0, 3) == ("[dim]3[/]", "[dim]muted[/]")
     assert count_cells(0, 0) == ("[yellow]0[/]", "[yellow]warnings[/]")
 
 

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from kdk.libs.validation.constants import SEVERITY_ERROR
+from kdk.libs.validation.constants import SEVERITIES, SEVERITY_ERROR, SEVERITY_HINT, SEVERITY_WARNING
 
-BUCKETS: tuple[str, ...] = ("error", "warning", "include", "muted")
+BUCKETS: tuple[str, ...] = ("error", "warning", "hint", "include", "muted")
+_SEVERITY_HEADINGS = {SEVERITY_ERROR: "Errors", SEVERITY_WARNING: "Warnings", SEVERITY_HINT: "Hints"}
 COLUMNS: tuple[str, ...] = ("severity", "file", "line", "rule", "include", "message")
 GROUPINGS: tuple[str, ...] = ("category", "file", "rule", "severity", "none")
 _SEARCHED = ("message", "file", "rule", "subject", "include_name")
@@ -34,6 +35,16 @@ class Row:
         """True when the row's issues are errors."""
         return self.issue.get("severity") == SEVERITY_ERROR
 
+    @property
+    def severity(self) -> str:
+        """Severity of the row's issues, a warning when they name none."""
+        return self.issue.get("severity") or SEVERITY_WARNING
+
+    @property
+    def kind(self) -> str:
+        """Pill the row shows: muted, else its severity."""
+        return "muted" if self.issue.get("muted") else self.severity
+
     def key(self) -> tuple:
         """Key of the row's first issue, the one a selection of the row remembers."""
         return issue_key(self.category, self.issue)
@@ -45,12 +56,13 @@ class Row:
 
 @dataclass
 class Group:
-    """Rows under one tree heading, with their error, warning and muted counts."""
+    """Rows under one tree heading, with their error, warning, hint and muted counts."""
 
     name: str
     rows: list[Row] = field(default_factory=list)
     errors: int = 0
     warnings: int = 0
+    hints: int = 0
     muted: int = 0
 
 
@@ -60,11 +72,11 @@ def issue_key(category: str, issue: dict) -> tuple:
 
 
 def bucket(issue: dict) -> str:
-    """Filter toggle that shows the issue: muted, error, include warning or warning."""
+    """Filter toggle that shows the issue: muted, error, hint, include warning or warning."""
     if issue.get("muted"):
         return "muted"
-    if issue.get("severity") == SEVERITY_ERROR:
-        return "error"
+    if issue.get("severity") in (SEVERITY_ERROR, SEVERITY_HINT):
+        return issue["severity"]
     return "include" if issue.get("include_name") else "warning"
 
 
@@ -112,7 +124,7 @@ def build_rows(issues: dict[str, list[dict]], merge: bool) -> list[Row]:
 
 
 _SORT_KEYS = {
-    "severity": lambda r: not r.is_error,
+    "severity": lambda r: SEVERITIES.index(r.severity) if r.severity in SEVERITIES else 1,
     "file": lambda r: r.issue.get("file", "").lower(),
     "line": lambda r: r.issue.get("line", 0),
     "rule": lambda r: r.issue.get("rule", ""),
@@ -136,12 +148,12 @@ def _group_name(row: Row, grouping: str) -> str:
     if grouping == "rule":
         return row.issue.get("rule", "")
     if grouping == "severity":
-        return "Errors" if row.is_error else "Warnings"
+        return _SEVERITY_HEADINGS.get(row.severity, "Warnings")
     return ""
 
 
 def group_rows(rows: list[Row], grouping: str, categories: list[str]) -> list[Group]:
-    """Group rows under headings: categories in check order, others errors first, then by name."""
+    """Group rows: categories in check order, severity by rank, rest errors first then by name."""
     groups: dict[str, Group] = {}
     for row in rows:
         name = _group_name(row, grouping)
@@ -151,13 +163,16 @@ def group_rows(rows: list[Row], grouping: str, categories: list[str]) -> list[Gr
             group.muted += len(row.issues)
         elif row.is_error:
             group.errors += len(row.issues)
+        elif row.severity == SEVERITY_HINT:
+            group.hints += len(row.issues)
         else:
             group.warnings += len(row.issues)
     if grouping == "category":
         rank = {name: n for n, name in enumerate(categories)}
         return sorted(groups.values(), key=lambda g: rank.get(g.name, len(rank)))
     if grouping == "severity":
-        return sorted(groups.values(), key=lambda g: g.name != "Errors")
+        order = list(_SEVERITY_HEADINGS.values())
+        return sorted(groups.values(), key=lambda g: order.index(g.name))
     if grouping == "none":
         return list(groups.values())
     return sorted(groups.values(), key=lambda g: (not g.errors, g.name.lower()))

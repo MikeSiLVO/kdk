@@ -99,7 +99,7 @@ never changes once released.
 
 Both commands take these:
 
-- `--severity error` or `--severity warning`: that severity only.
+- `--severity error`, `--severity warning` or `--severity hint`: that severity only.
 - `--category <text>`: categories whose name contains the text, such as `fonts`.
 - `--show-include-warnings`: also list warnings from include content, hidden by
   default. Errors from include content are always listed.

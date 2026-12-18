@@ -36,13 +36,14 @@ def severity_parts(severity):
     return SEVERITY_STYLE.get(severity, ("info", "dim"))
 
 
-_COUNT_WORDS = (("error", "errors", "red"), ("warning", "warnings", "yellow"), ("muted", "muted", "dim"))
+_COUNT_WORDS = (("error", "errors", "red"), ("warning", "warnings", "yellow"), ("hint", "hints", "blue"),
+                ("muted", "muted", "dim"))
 
 
-def count_cells(errors, warnings, muted=0):
-    """`N errors, M warnings, K muted` split after the leading number so a table can align on it."""
+def count_cells(errors, warnings, hints=0, muted=0):
+    """`N errors, M warnings, H hints, K muted`, split after the lead number for table alignment."""
     parts = [(n, one if n == 1 else many, colour)
-             for n, (one, many, colour) in zip((errors, warnings, muted), _COUNT_WORDS) if n]
+             for n, (one, many, colour) in zip((errors, warnings, hints, muted), _COUNT_WORDS) if n]
     lead, word, colour = parts[0] if parts else (0, "warnings", "yellow")
     detail = ", ".join([f"[{colour}]{word}[/]"] + [f"[{c}]{n} {w}[/]" for n, w, c in parts[1:]])
     return f"[{colour}]{lead}[/]", detail
@@ -77,11 +78,11 @@ def render_summary(result, issues):
         console.print(Padding(table, (0, 0, 0, 2), expand=False))
         console.print()
 
-    total_errors, total_warnings, total_muted = counts(issues)
-    if not total_errors and not total_warnings:
+    total_errors, total_warnings, total_hints, total_muted = counts(issues)
+    if not total_errors and not total_warnings and not total_hints:
         console.print("  [green]No issues found[/]" + (f"  [dim]{total_muted} muted[/]" if total_muted else ""))
     else:
-        count, detail = count_cells(total_errors, total_warnings, total_muted)
+        count, detail = count_cells(total_errors, total_warnings, total_hints, total_muted)
         console.print(f"  {count} {detail}")
     console.print()
 

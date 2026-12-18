@@ -1,8 +1,9 @@
 """Plain-text validation report writer."""
 
 import os
+from collections import Counter
 from datetime import datetime
-from ..validation.constants import SEVERITY_ERROR, SEVERITY_WARNING
+from ..validation.constants import SEVERITIES, SEVERITY_ERROR, SEVERITY_HINT, SEVERITY_WARNING
 from ..validation.suppress import muted_note
 
 
@@ -12,18 +13,8 @@ def generate_text_report(all_issues, skin_name, skin_path, output_path=None):
 
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    total_errors = 0
-    total_warnings = 0
-    total_muted = 0
-    for issues in filtered.values():
-        for issue in issues:
-            sev = issue.get("severity", "warning")
-            if issue.get("muted"):
-                total_muted += 1
-            elif sev == SEVERITY_ERROR:
-                total_errors += 1
-            elif sev == SEVERITY_WARNING:
-                total_warnings += 1
+    totals = Counter("muted" if issue.get("muted") else issue.get("severity", SEVERITY_WARNING)
+                     for issues in filtered.values() for issue in issues)
 
     lines = []
     lines.append("=" * 80)
@@ -33,22 +24,23 @@ def generate_text_report(all_issues, skin_name, skin_path, output_path=None):
     lines.append(f"Skin:      {skin_name}")
     lines.append(f"Path:      {skin_path}")
     lines.append(f"Generated: {timestamp}")
-    lines.append(f"Total:     {total_errors} errors, {total_warnings} warnings"
-                 + (f", {total_muted} muted" if total_muted else ""))
+    lines.append(f"Total:     {totals[SEVERITY_ERROR]} errors, {totals[SEVERITY_WARNING]} warnings"
+                 + (f", {totals[SEVERITY_HINT]} hints" if totals[SEVERITY_HINT] else "")
+                 + (f", {totals['muted']} muted" if totals["muted"] else ""))
 
     lines.append("")
 
     lines.append("-" * 80)
-    lines.append(f"{'Category':<25s} {'Errors':>8s} {'Warnings':>10s}")
+    lines.append(f"{'Category':<25s} {'Errors':>8s} {'Warnings':>10s} {'Hints':>7s}")
     lines.append("-" * 80)
 
     for category, issues in filtered.items():
-        counted = [i for i in issues if not i.get("muted")]
-        errors = sum(1 for i in counted if i.get("severity") == SEVERITY_ERROR)
-        warnings = sum(1 for i in counted if i.get("severity") == SEVERITY_WARNING)
-        muted = len(issues) - len(counted)
-        if errors or warnings or muted:
-            lines.append(f"{category:<25s} {errors:>8d} {warnings:>10d}" + (f"   {muted} muted" if muted else ""))
+        counted = Counter("muted" if i.get("muted") else i.get("severity") for i in issues)
+        errors, warnings, hints = counted[SEVERITY_ERROR], counted[SEVERITY_WARNING], counted[SEVERITY_HINT]
+        muted = counted["muted"]
+        if errors or warnings or hints or muted:
+            lines.append(f"{category:<25s} {errors:>8d} {warnings:>10d} {hints:>7d}"
+                         + (f"   {muted} muted" if muted else ""))
 
     lines.append("-" * 80)
     lines.append("")
@@ -116,7 +108,7 @@ def _muted_count(issues):
     """Heading note counting a file's muted issues per severity; empty when none are muted."""
     muted = [issue.get("severity", SEVERITY_WARNING) for issue in issues if issue.get("muted")]
     parts = []
-    for sev in (SEVERITY_ERROR, SEVERITY_WARNING):
+    for sev in SEVERITIES:
         count = muted.count(sev)
         if count:
             parts.append(f"{count} muted {sev}{'s' if count != 1 else ''}")

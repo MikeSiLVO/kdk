@@ -57,7 +57,7 @@ def exit_code(issues, args):
 
     if args.exit_zero:
         return 0
-    errors, warnings, _ = counts(issues)
+    errors, warnings, _hints, _muted = counts(issues)
     if errors:
         return 1
     return 1 if args.strict and warnings else 0
@@ -307,9 +307,9 @@ def cmd_textures_unpack(args):
 
 def add_filters(parser):
     """Add the flags shared by `validate` and `issues`."""
-    from kdk.libs.validation.constants import SEVERITY_ERROR, SEVERITY_WARNING
+    from kdk.libs.validation.constants import SEVERITIES
 
-    parser.add_argument("--severity", choices=[SEVERITY_ERROR, SEVERITY_WARNING],
+    parser.add_argument("--severity", choices=SEVERITIES,
                         help="Only show issues of this severity")
     parser.add_argument("--category", help="Only show categories matching this text (e.g. fonts)")
     parser.add_argument("--show-include-warnings", action="store_true",
