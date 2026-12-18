@@ -88,6 +88,8 @@ kdk issues --browse            # Pick a category
 kdk issues --summary           # Append the per-category summary
 ```
 
+Each finding is an error, a warning or a hint. An error blocks a Kodi repo submission or breaks the skin, a warning is something Kodi handles but that is still wrong, and a hint breaks nothing but may be a mistake.
+
 Every finding carries a `rule` id, such as `fonts.undefined`, and a `subject`, the name it is
 about, such as the font name or the image path as written. `kdk rules` lists every id with what it
 reports, and `kdk rules --json` adds the check each belongs to and `addon_checker`: `problem` when
@@ -112,7 +114,7 @@ the `kodi_path`, `kodi_release` and `language` [settings](#configuration), and
 `--isolated`.
 
 Exit code is `1` if any errors are found, `2` when kdk could not finish the run,
-and `0` otherwise. Add `--strict` to fail on warnings too:
+and `0` otherwise; hints never fail a run. Add `--strict` to fail on warnings too:
 
 ```bash
 kdk validate --strict .
