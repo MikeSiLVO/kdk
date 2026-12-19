@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.0] - 2026-12-19
+
+### Added
+
+- Hints: a third severity for findings that break nothing in Kodi but may be a mistake. `xml.redundant`, an empty `<visible>` (`xml.empty-condition`) and `fonts.obsolete-unicode` are hints. The terminal summary and saved report count them apart, `--severity hint` lists them, the GUI has a Hints toggle that starts off, and hints never fail a run.
+- Kodi 23 (Q) as a release in development, for skins and `kdk addon validate`; releases are named by number and codename.
+- Image paths a texture builds from `$VAR` values are checked, nested variables included, at the value or texture that writes the file name.
+- `includes.skinshortcuts-version` (error): the Skin Shortcuts version the skin's Kodi release installs cannot serve its shortcuts files or import.
+- `repo.gui-below-release` (warning, blocks a Kodi repo submission): an `xbmc.gui` import below the release's version.
+- `kdk addon validate` gains checks for view modes, playback and list items in plugins, eval and exec, XBMC. builtins, InstallAddon, analytics endpoints, unreached Python files, polling sleeps, special:// paths given to file calls, text file BOMs and line endings, language codes and upper-case file names.
+
+### Changed
+
+- A fractional font size is a warning.
+- `includes.unused` names a use that does not count, such as one in the template of the Skin Shortcuts version not in use.
+- The finding for a tag an include already sets says to put the override above the include.
+- An en_gb msgstr unlike its msgid is an error in the add-on check.
+
+### Fixed
+
+- Include names given anywhere in a Skin Shortcuts template, such as a preset value or `$INCLUDE[...]`, count as used.
+- An image file name that an action of the same item picks is not reported as untranslated.
+- `$LOCALIZE` and `$NUMBER` image paths, and the default folder's Includes.xml in any letter case, are no longer reported.
+- The add-on check no longer reports strings read from another add-on, Kodi string ids, web routes or stray `<year>` tags.
+
 ## [3.4.0] - 2026-11-21
 
 ### Added
