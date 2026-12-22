@@ -10,6 +10,7 @@ from typing import NamedTuple
 from lxml import etree as ET
 
 from . import access, origins
+from .aborts import Aborts
 from .names import Names, file_names, reached
 from .releases import PACKAGED_PYTHON, python_level, python_reason
 from .rules import ERROR, HINT, finding
@@ -56,27 +57,27 @@ KEY_WORDS = re.compile(r"^[A-Za-z]+(?:[_-][A-Za-z]+)+$")
 
 LOOPS = (ast.For, ast.AsyncFor, ast.While)
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
-ABORT_METHODS = ("waitForAbort", "abortRequested")
 CLOCKS = {"time.time", "time.monotonic", "time.perf_counter"}
 LOOP_WAIT = 3.0
 ABORT_POLL = 1.0
 
 
 class FileScope(NamedTuple):
-    """What the sleep check reads from a whole file, and the abort callables of the add-on."""
+    """What the sleep check reads from a whole file, and the abort checks of the add-on."""
 
+    rel: str
     tree: ast.Module
     names: Names
     numbers: dict[str, float]
-    stops: set[str]
+    aborts: Aborts
 
 
 def check(sub: Submission) -> list[dict]:
     """Issue rows for the add-on's own Python, then bundled modules and keys in settings.xml."""
     rows = []
-    stops = _abort_callables(sub)
+    aborts = Aborts(sub)
     for rel, tree in sub.own_code().items():
-        rows += _file_rows(sub, rel, tree, stops)
+        rows += _file_rows(sub, rel, tree, aborts)
     names = MODULE_NAMES | {i[len("script.module."):].lower().replace("-", "_")
                             for i in sub.index.ids(sub.release) if i.startswith("script.module.")}
     for root in sub.bundled_roots():
@@ -88,10 +89,10 @@ def check(sub: Submission) -> list[dict]:
     return rows + _settings_key_rows(sub)
 
 
-def _file_rows(sub: Submission, rel: str, tree: ast.Module, stops: set[str]) -> list[dict]:
+def _file_rows(sub: Submission, rel: str, tree: ast.Module, aborts: Aborts) -> list[dict]:
     """Rows for one file of the add-on's own code."""
     names = file_names(sub, rel)
-    scope = FileScope(tree, names, _module_numbers(tree), stops)
+    scope = FileScope(rel, tree, names, _module_numbers(tree), aborts)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     future = any(isinstance(n, ast.ImportFrom) and n.module == "__future__" and
                  any(a.name == "annotations" for a in n.names) for n in tree.body)
@@ -258,51 +259,30 @@ def _function_of(node, parents: dict):
     return parent
 
 
-def _abort_callables(sub: Submission) -> set[str]:
-    """Names the add-on's code binds or passes an uncalled abortRequested or waitForAbort under."""
-    found = set()
-    for tree in sub.own_code().values():
-        for node in ast.walk(tree):
-            if isinstance(node, ast.keyword) and node.arg and _abort_method(node.value):
-                found.add(node.arg)
-            elif isinstance(node, ast.Assign) and _abort_method(node.value):
-                found.update(t.id if isinstance(t, ast.Name) else t.attr for t in node.targets
-                             if isinstance(t, (ast.Name, ast.Attribute)))
-    return found
-
-
-def _abort_method(node) -> bool:
-    """True for a waitForAbort or abortRequested attribute."""
-    return isinstance(node, ast.Attribute) and node.attr in ABORT_METHODS
-
-
-def _abort_test(test, stops: set[str]) -> bool:
+def _abort_test(test, aborts: Aborts) -> bool:
     """True when a condition holds only once Kodi has asked the add-on to stop."""
     if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
-        return any(_abort_test(value, stops) for value in test.values)
-    if not isinstance(test, ast.Call):
-        return False
-    func = test.func
-    return _abort_method(func) or (isinstance(func, ast.Attribute) and func.attr in stops) or \
-        (isinstance(func, ast.Name) and func.id in stops)
+        return any(_abort_test(value, aborts) for value in test.values)
+    return isinstance(test, ast.Call) and aborts.direct(test.func)
 
 
-def _after_abort(node, parents: dict, stops: set[str]) -> bool:
+def _after_abort(node, parents: dict, aborts: Aborts) -> bool:
     """True when the node runs only after an abort check returned True."""
-    return any(isinstance(parent, ast.If) and child in parent.body and _abort_test(parent.test, stops)
+    return any(isinstance(parent, ast.If) and child in parent.body and _abort_test(parent.test, aborts)
                for child, parent in _enclosing(node, parents))
 
 
-def _checks_abort(test, stops: set[str]) -> bool:
-    """True when an abort check is called anywhere in the condition, whatever the receiver."""
-    return any(isinstance(n, ast.Call) and _abort_test(n, stops) for n in ast.walk(test))
+def _checks_abort(test, ending: bool, scope: FileScope) -> bool:
+    """True when condition calls an abort check, or own functions give the asked truth on abort."""
+    return any(isinstance(n, ast.Call) and _abort_test(n, scope.aborts) for n in ast.walk(test)) or \
+        scope.aborts.truth(scope.rel, test) is ending
 
 
-def _polls_abort(loop, stops: set[str]) -> bool:
+def _polls_abort(loop, scope: FileScope) -> bool:
     """True when the loop condition checks abort, or an if in its turns does and leaves the loop."""
-    if isinstance(loop, ast.While) and _checks_abort(loop.test, stops):
+    if isinstance(loop, ast.While) and _checks_abort(loop.test, False, scope):
         return True
-    return any(isinstance(node, ast.If) and _checks_abort(node.test, stops) and
+    return any(isinstance(node, ast.If) and _checks_abort(node.test, True, scope) and
                any(isinstance(s, (ast.Return, ast.Raise, ast.Break)) for s in _own_turn(node.body))
                for node in _own_turn(loop.body))
 
@@ -397,7 +377,7 @@ def _blocked(node, parents: dict, seconds: float | None, scope: FileScope) -> fl
     for child, parent in _enclosing(node, parents):
         if not isinstance(parent, LOOPS) or child not in parent.body:
             continue
-        if total is not None and _polls_abort(parent, scope.stops):
+        if total is not None and _polls_abort(parent, scope):
             return 0.0 if total < ABORT_POLL else total
         if isinstance(parent, ast.While):
             function = _function_of(parent, parents)
@@ -415,7 +395,7 @@ def _blocked(node, parents: dict, seconds: float | None, scope: FileScope) -> fl
 def _sleep_rows(sub: Submission, rel: str, node: ast.Call, parents: dict, scope: FileScope) -> list[dict]:
     """The row for a reached file's sleep blocking a second or more in all without seeing abort."""
     called = scope.names.call(node)
-    if called not in ("time.sleep", "xbmc.sleep") or _after_abort(node, parents, scope.stops) or \
+    if called not in ("time.sleep", "xbmc.sleep") or _after_abort(node, parents, scope.aborts) or \
             rel not in reached(sub):
         return []
     value = _number(node.args[0]) if node.args else None
@@ -438,11 +418,11 @@ def _sleep_rows(sub: Submission, rel: str, node: ast.Call, parents: dict, scope:
 def _dropped_abort_rows(sub: Submission, rel: str, node: ast.Call, parents: dict, scope: FileScope) -> list[dict]:
     """The row for a waitForAbort whose result an unbounded while loop drops and never checks."""
     if not (isinstance(node.func, ast.Attribute) and node.func.attr == "waitForAbort" and
-            isinstance(parents.get(node), ast.Expr)) or _after_abort(node, parents, scope.stops):
+            isinstance(parents.get(node), ast.Expr)) or _after_abort(node, parents, scope.aborts):
         return []
     loop = next((parent for child, parent in _enclosing(node, parents)
                  if isinstance(parent, LOOPS) and child in parent.body), None)
-    if not isinstance(loop, ast.While) or _polls_abort(loop, scope.stops) or \
+    if not isinstance(loop, ast.While) or _polls_abort(loop, scope) or \
             _time_cap(loop.test, scope.names, scope.numbers) is not None:
         return []
     return [finding("py.abort-ignored", sub.abs(rel), node.lineno, "waitForAbort",

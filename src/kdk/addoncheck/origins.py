@@ -5,8 +5,8 @@ from __future__ import annotations
 import ast
 from typing import cast
 
-from .access import last_name, setting_read
-from .names import file_names, module_file
+from .access import _imports, argument, last_name, setting_read
+from .names import file_names
 from .submission import Submission
 
 URL = "url"
@@ -44,11 +44,12 @@ def _combined(kinds: list[str]) -> str:
 
 
 class Origins:
-    """Origin finder for one run, each file's parents and function's returns worked out once."""
+    """Origin finder for one run; parents, imports and function returns are worked out once."""
 
     def __init__(self, sub: Submission):
         self.sub = sub
         self.parents: dict[str, dict[ast.AST, ast.AST]] = {}
+        self.imports: dict[str, list[tuple[str, str, str]]] = {}
         self.returned: dict[int, str] = {}
 
     def of(self, rel: str, expr: ast.AST, depth: int, seen: set) -> str:
@@ -135,40 +136,67 @@ class Origins:
         if (isinstance(func, ast.Name) and name in TEXT_CALLS) or (isinstance(func, ast.Attribute) and
                                                                   name in TEXT_METHODS):
             return _combined(kinds)
-        target = self._function(rel, node)
+        target = self.function(rel, func)
         return self._returns(*target, depth, seen) if target else UNKNOWN
 
-    def _function(self, rel: str, node: ast.Call) -> tuple[str, ast.AST] | None:
-        """File and definition of the add-on's own function a call runs, or None."""
-        trees, func = self.sub.trees(), node.func
-        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ("self", "cls"):
-            found = [n for c in trees[rel].body if isinstance(c, ast.ClassDef) for n in c.body
-                     if isinstance(n, DEFS[:2]) and n.name == func.attr]
-            return (rel, found[0]) if found else None
-        for imported in ast.walk(trees[rel]):
-            if isinstance(imported, ast.ImportFrom):
-                for alias in imported.names:
-                    local = alias.asname or alias.name
-                    if isinstance(func, ast.Name) and func.id == local:
-                        return _defined(trees, module_file(trees, rel, imported.module or "", imported.level),
-                                        alias.name)
-                    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and \
-                            func.value.id == local:
-                        dotted = ".".join(p for p in (imported.module, alias.name) if p)
-                        return _defined(trees, module_file(trees, rel, dotted, imported.level), func.attr)
-            elif isinstance(imported, ast.Import) and isinstance(func, ast.Attribute) and \
-                    isinstance(func.value, ast.Name):
-                for alias in imported.names:
-                    if alias.asname == func.value.id:
-                        return _defined(trees, module_file(trees, rel, alias.name, 0), func.attr)
-        return _defined(trees, rel, func.id) if isinstance(func, ast.Name) else None
+    def passed(self, rel: str, node: ast.AST) -> list[tuple[str, ast.expr | None]]:
+        """File and argument, None if left out, of each own call that may fill a parameter."""
+        function = self._scope(rel, node)
+        if not isinstance(node, ast.Name) or not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return []
+        params = [a.arg for a in function.args.posonlyargs + function.args.args]
+        if node.id not in params + [a.arg for a in function.args.kwonlyargs]:
+            return []
+        index = params.index(node.id) - (params[0] in ("self", "cls")) if node.id in params else len(params)
+        return [(file, argument(call, index, node.id)) for file, tree in self.sub.own_code().items()
+                for call in ast.walk(tree) if isinstance(call, ast.Call) and last_name(call.func) == function.name
+                and self.function(file, call.func) in (None, (rel, function))]
+
+    def function(self, rel: str, func: ast.AST) -> tuple[str, ast.AST] | None:
+        """File and definition of the add-on's own function an expression names, or None."""
+        trees = self.sub.trees()
+        if rel not in self.imports:
+            self.imports[rel] = _imports(self.sub, rel, trees[rel])
+        if isinstance(func, ast.Name):
+            found = [_defined(trees, file, name) for local, file, name in self.imports[rel] if local == func.id]
+            if found:
+                return found[0]
+            # an import that can't be followed hides a function of the same name
+            outside = any(isinstance(n, ast.alias) and (n.asname or n.name) == func.id for n in ast.walk(trees[rel]))
+            return None if outside else self._local(rel, func)
+        if not (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)):
+            return None
+        owner = func.value.id
+        if owner in ("self", "cls"):
+            return self._method(rel, func)
+        return next((_defined(trees, file, func.attr) for local, file, name in self.imports[rel]
+                     if local == owner and not name), None)
+
+    def _method(self, rel: str, func: ast.Attribute) -> tuple[str, ast.AST] | None:
+        """Method named, from the class around it, else from the first in the file to have one."""
+        classes = sorted((c for c in self.sub.trees()[rel].body if isinstance(c, ast.ClassDef)),
+                         key=lambda c: not c.lineno <= func.lineno <= (c.end_lineno or 0))
+        found = [n for c in classes for n in c.body if isinstance(n, DEFS[:2]) and n.name == func.attr]
+        return (rel, found[0]) if found else None
+
+    def _local(self, rel: str, name: ast.Name) -> tuple[str, ast.AST] | None:
+        """Function the name runs, nested around it or top-level; None for a parameter."""
+        scope = self._scope(rel, name)
+        while isinstance(scope, DEFS):
+            if _bindings(scope, name.id) is None:
+                return None
+            found = [n for n in own_nodes(scope) if isinstance(n, DEFS[:2]) and n.name == name.id]
+            if found:
+                return rel, found[0]
+            scope = self._scope(rel, scope)
+        return _defined(self.sub.trees(), rel, name.id)
 
     def _returns(self, rel: str, function: ast.AST, depth: int, seen: set) -> str:
         """Origin of what the function returns, once per run; OWN while in progress."""
         key = id(function)
         if key not in self.returned:
             self.returned[key] = OWN
-            values = [n.value for n in _own_nodes(function) if isinstance(n, ast.Return) and n.value is not None]
+            values = [n.value for n in own_nodes(function) if isinstance(n, ast.Return) and n.value is not None]
             self.returned[key] = _combined([self.of(rel, v, depth, seen) for v in values]) if values else UNKNOWN
         return self.returned[key]
 
@@ -193,8 +221,8 @@ def _defined(trees: dict[str, ast.Module], rel: str | None, name: str) -> tuple[
     return (rel, found[0]) if found else None
 
 
-def _own_nodes(scope: ast.AST) -> list[ast.AST]:
-    """Nodes in the function or module, nested functions and classes left out."""
+def own_nodes(scope: ast.AST) -> list[ast.AST]:
+    """Nodes in the function or module, without the insides of nested functions and classes."""
     found: list[ast.AST] = []
     stack = list(ast.iter_child_nodes(scope))
     while stack:
@@ -210,7 +238,7 @@ def _bindings(scope: ast.AST, name: str) -> list[ast.expr] | None:
     if isinstance(scope, DEFS) and name in {a.arg for a in ast.walk(scope.args) if isinstance(a, ast.arg)}:
         return None
     found = []
-    for node in _own_nodes(scope):
+    for node in own_nodes(scope):
         if isinstance(node, ast.Assign) and any(isinstance(n, ast.Name) and n.id == name
                                                 for t in node.targets for n in ast.walk(t)):
             found.append(node.value)

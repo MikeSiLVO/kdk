@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl
 
 from lxml import etree as ET
 
+from .access import argument
 from .names import Names, file_names, module_file
 from .rules import WARNING, finding
 from .submission import PARSER, Submission
@@ -173,13 +174,13 @@ def _handleless_urls(node: ast.AST, names: Names, parents: dict) -> list[ast.exp
                 if isinstance(value, ast.FormattedValue) and isinstance(before, ast.Constant)
                 and RUN_PLUGIN_OPEN.search(str(before.value))]
     if isinstance(node, ast.Call) and names.call(node) == "xbmcplugin.addDirectoryItem" and _script_item(node, parents):
-        return _assigned(_argument(node, 1, "url"), parents)
+        return _assigned(argument(node, 1, "url"), parents)
     return []
 
 
 def _script_item(call: ast.Call, parents: dict) -> bool:
     """True for a file item whose list item the function marks not playable, run as a script."""
-    folder, item = _argument(call, 3, "isFolder"), _argument(call, 2, "listitem")
+    folder, item = argument(call, 3, "isFolder"), argument(call, 2, "listitem")
     if not isinstance(item, ast.Name) or (folder is not None and not (isinstance(folder, ast.Constant) and
                                                                        not folder.value)):
         return False
@@ -187,13 +188,6 @@ def _script_item(call: ast.Call, parents: dict) -> bool:
               and _name_of(c.func) == "setProperty" and _root(c.func) == item.id and len(c.args) == 2
               and isinstance(c.args[0], ast.Constant) and str(c.args[0].value).lower() == "isplayable"]
     return bool(values) and all(isinstance(v, ast.Constant) and v.value in NOT_PLAYABLE for v in values)
-
-
-def _argument(call: ast.Call, index: int, keyword: str) -> ast.expr | None:
-    """The call's argument by position or name; None when it is not given."""
-    if len(call.args) > index:
-        return call.args[index]
-    return next((k.value for k in call.keywords if k.arg == keyword), None)
 
 
 def _assigned(expr: ast.expr | None, parents: dict) -> list[ast.expr]:

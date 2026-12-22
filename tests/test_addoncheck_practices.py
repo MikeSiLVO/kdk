@@ -118,6 +118,43 @@ class TestHabits(AddonCase):
                 "            return\n        m.waitForAbort(1)\n")
         self.assertEqual(self.rows(code(body), "py.abort"), [])
 
+    def test_abort_checked_in_own_functions(self):
+        """A loop that an own function's abort check ends passes; any other loop warns."""
+        body = ("import xbmc\nm = xbmc.Monitor()\ndef stopping():\n    return bool(m.abortRequested() or done())\n"
+                "def running():\n    if m.abortRequested():\n        return False\n    return True\n"
+                "def fetch():\n    if m.abortRequested():\n        return False\n    return bool(download())\n"
+                "def plain(player):\n    while True:\n        m.waitForAbort(1)\n        if stopping():\n            return\n"
+                "    while running():\n        m.waitForAbort(1)\n"
+                "    while True:\n        if fetch():\n            break\n        m.waitForAbort(2)\n"
+                "    while True:\n        m.waitForAbort(3)\n        if player.isPlaying():\n            break\n"
+                "class A:\n    def stopped(self):\n        return self.cancelled\n    def run(self):\n"
+                "        while True:\n            m.waitForAbort(4)\n            if self.stopped():\n                return\n"
+                "class B:\n    def stopped(self):\n        return self.cancelled or m.abortRequested()\n"
+                "    def run(self):\n        while True:\n            m.waitForAbort(5)\n"
+                "            if self.stopped():\n                return\n")
+        lines = body.splitlines()
+        self.assertEqual([lines[r["line"] - 1].strip() for r in self.rows(code(body), "py.abort")],
+                         ["m.waitForAbort(2)", "m.waitForAbort(3)", "m.waitForAbort(4)"])
+
+    def test_abort_check_passed_as_an_argument(self):
+        """A closure passed under another name passes; another argument or no caller warns."""
+        body = ("import xbmc\nm = xbmc.Monitor()\ndef stopper(callback):\n    def stopped():\n"
+                "        if m.abortRequested():\n            return True\n        return bool(callback())\n"
+                "    return stopped\ndef load(url, ended):\n    while True:\n        m.waitForAbort(1)\n"
+                "        if ended():\n            raise OSError(url)\n"
+                "def refresh(callback):\n    stop = stopper(callback)\n    load('a', stop)\n    load('b', ended=stop)\n")
+        self.assertEqual(self.rows(code(body), "py.abort"), [])
+        self.assertEqual([r["line"] for r in self.rows(code(body + "load('c', cancelled)\n"), "py.abort")], [11])
+        uncalled = body.split("def refresh")[0] + "def ended():\n    return m.abortRequested()\n"
+        self.assertEqual([r["line"] for r in self.rows(code(uncalled), "py.abort")], [11])
+
+    def test_sleep_beside_an_own_abort_check(self):
+        """A short sleep passes in a loop leaving on an imported function's abort check."""
+        files = {**code("import xbmc\nfrom resources.lib.monitor import stopping\nwhile True:\n"
+                        "    if stopping():\n        break\n    xbmc.sleep(200)\n"),
+                 "resources/lib/monitor.py": "import xbmc\ndef stopping():\n    return xbmc.Monitor().abortRequested()\n"}
+        self.assertEqual(self.rows(files, "py.sleep"), [])
+
     def test_sleep_between_abort_checks(self):
         """A loop checking abort each turn is graded by one turn's sleep; with no check it warns."""
         body = ("import xbmc\nclass S:\n    def run(self):\n        while not self.stop:\n"

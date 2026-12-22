@@ -599,6 +599,13 @@ def setting_read(node: ast.Call) -> bool:
     return bool(SETTING_READ.fullmatch(name)) and (name.startswith("getsetting") or "setting" in owner)
 
 
+def argument(call: ast.Call, index: int, keyword: str) -> ast.expr | None:
+    """The call's argument by position or name; None when it is not given."""
+    if len(call.args) > index:
+        return call.args[index]
+    return next((k.value for k in call.keywords if k.arg == keyword), None)
+
+
 def last_name(node: ast.AST) -> str:
     """Last name in an expression: a name, an attribute or what a call runs; else empty."""
     if isinstance(node, ast.Name):
