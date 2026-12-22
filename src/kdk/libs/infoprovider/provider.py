@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ...output.cache import cache_root
+from ...workers import issues_by_file, worker_count
 from ..addon.repository import list_path, read_versions, refresh_list
 from .loader import LoaderMixin
 from .checker import CheckerMixin
@@ -27,6 +28,12 @@ class InfoProvider(LoaderMixin, CheckerMixin):
         self.template_values: dict = {}
         self.settings: dict = {}
         self.kodi_path: str | None = None
+        self.parallel = False
+
+    def _issues_by_file(self, paths):
+        """Yield the issues of each file in order, from worker processes if allowed and worth it."""
+        count = worker_count(paths) if self.parallel else 1
+        return issues_by_file(self, paths, count) if count > 1 else super()._issues_by_file(paths)
 
     def repo_versions(self) -> dict[str, str] | None:
         """Version of each add-on in the release's repo; None if off or, with a notice, no list."""

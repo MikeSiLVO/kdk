@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
 import os
 import sys
 import traceback
@@ -93,12 +94,12 @@ def cmd_validate(args):
     lookup = update.Lookup() if update.cli_wanted(args) else None
 
     if args.json or args.quiet:
-        result = validate_skin(skin_path, config_overrides=overrides, isolated=args.isolated)
+        result = validate_skin(skin_path, config_overrides=overrides, isolated=args.isolated, parallel=True)
     else:
         from kdk.output.progress import RunProgress
         with RunProgress(skin_path, len(CHECK_SEQUENCE)) as bar:
             result = validate_skin(skin_path, config_overrides=overrides, isolated=args.isolated,
-                                   online=update.at_terminal(args), progress_callback=bar.update)
+                                   online=update.at_terminal(args), parallel=True, progress_callback=bar.update)
 
     if result["error"]:
         return fail(result["error"], args.json)
@@ -203,7 +204,7 @@ def compare_side(path, args):
         return run, None
     if not os.path.isdir(path):
         return None, f"{path} is neither a skin folder nor a saved run"
-    result = validate_skin(path, config_overrides=overrides_from(args), isolated=args.isolated)
+    result = validate_skin(path, config_overrides=overrides_from(args), isolated=args.isolated, parallel=True)
     if result["error"]:
         return None, result["error"]
     return render_json(result, visible_issues(result["issues"], args)), None
@@ -327,6 +328,8 @@ def add_filters(parser):
 
 def main():
     """Run the subcommand given; returns its exit code, 2 if none was given or it crashed."""
+    # a worker process of the packaged binary starts here and must not run the command again
+    multiprocessing.freeze_support()
     from kdk.libs.addon.addon import Addon
 
     parser = Parser(

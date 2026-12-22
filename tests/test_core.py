@@ -1,12 +1,15 @@
 """Runs of `validate_skin`: stopping one from another thread, checking imports (kdk-only)."""
 
 import gzip
+import os
 import shutil
 import threading
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pytest
 
+from kdk import workers
 from kdk.core import Cancelled, validate_skin
 from kdk.libs.infoprovider import provider
 
@@ -39,6 +42,55 @@ def test_a_crashed_check_is_an_error_beside_the_other_results(monkeypatch):
         ("kdk.check-failed", "error", "Check failed: boom")]
     assert "The Maps check failed, so its results are missing: boom" in result["notices"]
     assert "Kodi Repo" in result["issues"]
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_worker_processes_give_the_same_rows(monkeypatch, broken):
+    """A run on worker processes gives the rows and notices of one without, also if none start."""
+    dirty = str(SKIN.with_name("dirty_skin"))
+    alone = validate_skin(dirty, isolated=True)
+    started = []
+
+    def pool(*args, **kwargs):
+        started.append(args[0])
+        if broken:
+            raise OSError("no semaphores")
+        return ProcessPoolExecutor(*args, **kwargs)
+
+    monkeypatch.setattr(provider, "worker_count", lambda paths: 2)
+    monkeypatch.setattr(workers, "ProcessPoolExecutor", pool)
+    shared = validate_skin(dirty, isolated=True, parallel=True)
+    assert started == [2]
+    assert alone["issues"]["XML Validation"]
+    assert (shared["issues"], shared["notices"]) == (alone["issues"], alone["notices"])
+
+
+def test_a_worker_gives_each_files_own_notices(tmp_path, monkeypatch):
+    """A file's notices come with it, whatever files the worker checked before."""
+    skin = tmp_path / "skin.clean"
+    shutil.copytree(SKIN, skin)
+    addon = skin / "addon.xml"
+    addon.write_text(addon.read_text(encoding="utf-8").replace("5.17.0", "5.18.0"), encoding="utf-8")
+    calls = {"A.xml": ("one", "two"), "B.xml": ("two",)}
+    for name, kits in calls.items():
+        controls = "".join(f'<include file="resource://resource.skin.{kit}/a.xml">X</include>' for kit in kits)
+        (skin / "720p" / name).write_text(f"<window><controls>{controls}</controls></window>", encoding="utf-8")
+    monkeypatch.setattr(workers, "_loaded", [])
+    monkeypatch.setattr(workers.logging, "disable", lambda level: None)
+    workers._load(str(skin), {})
+    for name in ("B.xml", "A.xml", "B.xml"):
+        given = workers._check(str(skin / "720p" / name))[1]
+        assert [notice.split()[0] for notice in given] == [f"resource.skin.{kit}" for kit in calls[name]]
+
+
+def test_small_skins_start_no_workers(tmp_path):
+    """Workers start only for enough XML, at most one per file; a dead link counts as empty."""
+    big, small, dead = tmp_path / "a.xml", tmp_path / "b.xml", tmp_path / "c.xml"
+    big.write_bytes(b" " * workers.MIN_BYTES)
+    small.write_bytes(b" ")
+    dead.symlink_to(tmp_path / "gone.xml")
+    assert workers.worker_count([str(small), str(dead)]) == 1
+    assert workers.worker_count([str(big), str(dead)]) == min(2, os.cpu_count() or 1)
 
 
 def _import_run(tmp_path, monkeypatch, imports="", **kwargs):

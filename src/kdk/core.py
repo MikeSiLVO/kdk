@@ -65,6 +65,7 @@ def validate_skin(
     config_overrides: dict | None = None,
     isolated: bool = False,
     online: bool = False,
+    parallel: bool = False,
     progress_callback: Callable[[int, int, str], None] | None = None,
     cancel: threading.Event | None = None,
 ) -> dict:
@@ -95,6 +96,7 @@ def validate_skin(
     progress(0, "Initializing...")
 
     provider = InfoProvider()
+    provider.parallel = parallel
     provider.load_settings(settings)
     provider.init_addon(skin_path)
 
