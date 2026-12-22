@@ -153,11 +153,13 @@ class Origins:
                 and self.function(file, call.func) in (None, (rel, function))]
 
     def function(self, rel: str, func: ast.AST) -> tuple[str, ast.AST] | None:
-        """File and definition of the add-on's own function an expression names, or None."""
+        """File and definition of the own function an expression names, else None."""
         trees = self.sub.trees()
         if rel not in self.imports:
             self.imports[rel] = _imports(self.sub, rel, trees[rel])
         if isinstance(func, ast.Name):
+            if any(_bindings(scope, func.id) is None for scope in self._around(rel, func)):
+                return None
             found = [_defined(trees, file, name) for local, file, name in self.imports[rel] if local == func.id]
             if found:
                 return found[0]
@@ -180,16 +182,18 @@ class Origins:
         return (rel, found[0]) if found else None
 
     def _local(self, rel: str, name: ast.Name) -> tuple[str, ast.AST] | None:
-        """Function the name runs, nested around it or top-level; None for a parameter."""
-        scope = self._scope(rel, name)
+        """Function the name runs, nested in one around it, else top-level in the file."""
+        nested = [n for scope in self._around(rel, name) for n in own_nodes(scope)
+                  if isinstance(n, DEFS[:2]) and n.name == name.id]
+        return (rel, nested[0]) if nested else _defined(self.sub.trees(), rel, name.id)
+
+    def _around(self, rel: str, node: ast.AST) -> list[ast.AST]:
+        """Functions around the node, innermost first."""
+        found, scope = [], self._scope(rel, node)
         while isinstance(scope, DEFS):
-            if _bindings(scope, name.id) is None:
-                return None
-            found = [n for n in own_nodes(scope) if isinstance(n, DEFS[:2]) and n.name == name.id]
-            if found:
-                return rel, found[0]
+            found.append(scope)
             scope = self._scope(rel, scope)
-        return _defined(self.sub.trees(), rel, name.id)
+        return found
 
     def _returns(self, rel: str, function: ast.AST, depth: int, seen: set) -> str:
         """Origin of what the function returns, once per run; OWN while in progress."""

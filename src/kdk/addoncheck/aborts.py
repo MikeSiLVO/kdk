@@ -64,17 +64,37 @@ class Aborts:
         return [self._returned(*defined)] if defined else []
 
     def _returned(self, rel: str, function: ast.AST) -> bool | None:
-        """Truth the returns an abort check decides share; None when they differ or none do."""
-        nodes = own_nodes(function)
-        checked = [self.truth(rel, n.value) for n in nodes if isinstance(n, ast.Return) and n.value is not None]
-        reached = [self._given(rel, r) for n in nodes if isinstance(n, ast.If) for r in self._abort_returns(rel, n)]
-        return _agreed([value for value in checked if value is not None] + reached)
+        """Truth its returns share once Kodi asks to stop; None if they differ or check no abort."""
+        tests = [n.test if isinstance(n, ast.If) else n.value for n in own_nodes(function)
+                 if isinstance(n, (ast.If, ast.Return))]
+        if all(test is None or self.truth(rel, test) is None for test in tests):
+            return None
+        found, left = self._outcomes(rel, [n for n in ast.iter_child_nodes(function) if isinstance(n, ast.stmt)])
+        return _agreed(found if left else [*found, False])
 
-    def _abort_returns(self, rel: str, node: ast.If) -> list[ast.Return]:
-        """Returns in the branch an if takes once Kodi has asked to stop; none when undecided."""
+    def _outcomes(self, rel: str, body: list[ast.stmt]) -> tuple[list[bool | None], bool]:
+        """Truths the block may return once Kodi has asked to stop, and whether it always leaves."""
+        found: list[bool | None] = []
+        for node in body:
+            if isinstance(node, (ast.Return, ast.Raise)):
+                return found + ([self._given(rel, node)] if isinstance(node, ast.Return) else []), True
+            blocks = self._blocks(rel, node)
+            results = [self._outcomes(rel, block) for block in blocks]
+            found += [truth for truths, _ in results for truth in truths]
+            if blocks and all(left for _, left in results):
+                return found, True
+            if not blocks and not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                found += [self._given(rel, n) for n in own_nodes(node) if isinstance(n, ast.Return)]
+        return found, False
+
+    def _blocks(self, rel: str, node: ast.stmt) -> list[list[ast.stmt]]:
+        """Blocks of an if or with that may run once Kodi has asked to stop; empty for the rest."""
+        if isinstance(node, (ast.With, ast.AsyncWith)):
+            return [node.body]
+        if not isinstance(node, ast.If):
+            return []
         asked = self.truth(rel, node.test)
-        branch = node.body if asked else node.orelse if asked is False else []
-        return [n for s in branch for n in (s, *own_nodes(s)) if isinstance(n, ast.Return)]
+        return [node.body, node.orelse] if asked is None else [node.body if asked else node.orelse]
 
     def _given(self, rel: str, node: ast.Return) -> bool | None:
         """Truth of a return's value, a bare return and constants included."""

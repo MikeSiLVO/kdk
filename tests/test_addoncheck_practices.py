@@ -137,7 +137,7 @@ class TestHabits(AddonCase):
                          ["m.waitForAbort(2)", "m.waitForAbort(3)", "m.waitForAbort(4)"])
 
     def test_abort_check_passed_as_an_argument(self):
-        """A closure passed under another name passes; another argument or no caller warns."""
+        """A closure passed under another name passes; another argument or an unfilled one warns."""
         body = ("import xbmc\nm = xbmc.Monitor()\ndef stopper(callback):\n    def stopped():\n"
                 "        if m.abortRequested():\n            return True\n        return bool(callback())\n"
                 "    return stopped\ndef load(url, ended):\n    while True:\n        m.waitForAbort(1)\n"
@@ -147,6 +147,23 @@ class TestHabits(AddonCase):
         self.assertEqual([r["line"] for r in self.rows(code(body + "load('c', cancelled)\n"), "py.abort")], [11])
         uncalled = body.split("def refresh")[0] + "def ended():\n    return m.abortRequested()\n"
         self.assertEqual([r["line"] for r in self.rows(code(uncalled), "py.abort")], [11])
+        files = {**code("from resources.lib.monitor import ended\n" + body.split("def refresh")[0]),
+                 "resources/lib/monitor.py": "import xbmc\ndef ended():\n    return xbmc.Monitor().abortRequested()\n"}
+        self.assertEqual([r["line"] for r in self.rows(files, "py.abort")], [12])
+
+    def test_abort_check_an_own_function_may_miss(self):
+        """A helper that may miss its abort check or has none warns; one sure of True passes."""
+        loop = "import xbmc\nm = xbmc.Monitor()\nwhile True:\n    m.waitForAbort(1)\n    if ended():\n        break\ndef ended():\n"
+        check = "    return m.abortRequested()\n"
+        missed = ["    if busy():\n        return False\n" + check, "    if busy():\n        return state()\n" + check,
+                  "    if debug:\n        if m.abortRequested():\n            return True\n    return False\n",
+                  "    for item in items:\n        if item.busy:\n            return False\n" + check,
+                  "    if busy():\n" + check.replace("    return", "        return"), "    return True\n"]
+        seen = ["    if cancelled():\n        return True\n" + check, "    with lock:\n        return done() or m.abortRequested()\n",
+                "    if cancelled():\n        return True\n    else:\n        return m.abortRequested()\n",
+                "    if m.abortRequested():\n        log('stopping')\n        return True\n    return False\n"]
+        self.assertEqual([len(self.rows(code(loop + body), "py.abort")) for body in missed + seen],
+                         [1] * len(missed) + [0] * len(seen))
 
     def test_sleep_beside_an_own_abort_check(self):
         """A short sleep passes in a loop leaving on an imported function's abort check."""
