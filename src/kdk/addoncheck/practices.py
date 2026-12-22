@@ -44,6 +44,8 @@ PLATFORM_LACKS = {"posix": ("is missing on Windows", "leave Windows out of <plat
 REQUESTS = {f"requests.{m}" for m in ("get", "post", "put", "patch", "delete", "head", "request")} | \
            {f"requests.Session.{m}" for m in ("get", "post", "put", "patch", "delete", "head", "request")}
 WEB_CALLS = REQUESTS | {"urllib.request.urlopen", "urllib.request.Request"}
+PATTERN_CALLS = {f"re.{m}" for m in ("compile", "search", "match", "fullmatch", "split", "findall", "finditer", "sub",
+                                     "subn")}
 
 ABSOLUTE = re.compile(r"^(/home/|/storage/|/sdcard/|/mnt/|/media/|/Users/|/var/lib/kodi|/root/|[A-Za-z]:\\)")
 QUERY = re.compile(r"\?[^/?]*=")
@@ -557,7 +559,7 @@ def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict, n
     compared = isinstance(parent, ast.Compare) or (
         isinstance(parent, ast.Call) and isinstance(parent.func, ast.Attribute) and
         parent.func.attr in ("startswith", "endswith", "find", "index", "count"))
-    if ABSOLUTE.match(text) and not compared and not QUERY.search(text) and not _web_part(node, parents, names):
+    if ABSOLUTE.match(text) and not compared and not QUERY.search(text) and not _other_text(node, parents, names):
         rows.append(finding("py.absolute-path", path, line, text[:60],
                             f"{text[:60]} is a path on one machine; build paths from special:// with "
                             f"xbmcvfs.translatePath"))
@@ -581,8 +583,8 @@ def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict, n
     return rows
 
 
-def _web_part(node: ast.Constant, parents: dict, names: Names) -> bool:
-    """True for a string joined after other text or passed to a web call or untraced method."""
+def _other_text(node: ast.Constant, parents: dict, names: Names) -> bool:
+    """True for text after other text, a re pattern, or text for a web call or untraced method."""
     parent = parents.get(node)
     if isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Add) and node is parent.right:
         return True
@@ -593,6 +595,8 @@ def _web_part(node: ast.Constant, parents: dict, names: Names) -> bool:
     if not isinstance(parent, ast.Call) or node is parent.func:
         return False
     called = names.call(parent)
+    if called in PATTERN_CALLS:
+        return node is access.argument(parent, 0, "pattern")
     return called in WEB_CALLS or (called is None and isinstance(parent.func, ast.Attribute))
 
 

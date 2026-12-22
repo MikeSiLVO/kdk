@@ -234,6 +234,13 @@ class TestHabits(AddonCase):
                 "    return open('/media/usb/file.txt')\n")
         self.assertEqual([r["subject"] for r in self.rows(code(body), "py.absolute")], ["/media/usb/file.txt"])
 
+    def test_patterns_are_not_paths(self):
+        """A pattern given to re passes; the text it searches or puts in does not."""
+        body = ("import re\nfrom re import sub\ndef build(text):\n    a = re.search(r'/home/new/(v\\d+)/', text)\n"
+                "    b = re.compile(pattern=r'/media/(\\d+)')\n    c = sub('/mnt/', '/storage/', text)\n"
+                "    return re.findall('x', '/root/x')\n")
+        self.assertEqual([r["subject"] for r in self.rows(code(body), "py.absolute")], ["/storage/", "/root/x"])
+
     def test_special_paths_untranslated(self):
         """Untranslated special:// paths reaching open or os warn; translatePath or xbmcvfs pass."""
         body = ("import os\nimport xbmcvfs\nBASE = 'special://profile/addon_data/script.test'\n"
