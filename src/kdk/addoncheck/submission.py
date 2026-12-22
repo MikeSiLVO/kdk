@@ -197,6 +197,12 @@ class Submission:
         return os.path.join(self.path, *rel.split("/")) if rel else self.path
 
 
+def never_shown(setting) -> bool:
+    """True for a settings.xml setting no user sees, with visible set to false or at level 4."""
+    visible = (setting.get("visible") or "", setting.findtext("visible") or "")
+    return "false" in (v.strip().lower() for v in visible) or (setting.findtext("level") or "").strip() == "4"
+
+
 _PARSE_WORDS = (
     (re.compile(r"not well-formed \(invalid token\)|xmlParseEntityRef|EntityRef: expecting ';'|"
                 r"StartTag: invalid element name"),

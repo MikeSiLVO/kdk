@@ -225,7 +225,8 @@ class TestHardcoded(AddonCase):
                                            '<setting id="lang" type="string" label="32000"><constraints><options>'
                                            '<option label="Deutsch">de</option></options></constraints></setting>'
                                            '<setting id="token" type="string" label="Token"><visible>false'
-                                           '</visible></setting></group></category></section></settings>')
+                                           '</visible></setting><setting id="state" type="string" label="State">'
+                                           '<level>4</level></setting></group></category></section></settings>')
         self.assertEqual([r["subject"] for r in self.rows(files, "strings.hardcoded")], ["Volume"])
         files["resources/settings.xml"] = ('<settings><category label="32000"><setting id="token" type="text" '
                                            'label="API Token" visible="false"/><setting id="user" type="text" '

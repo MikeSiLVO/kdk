@@ -13,7 +13,7 @@ from lxml import etree as ET
 
 from .names import file_names
 from .rules import finding
-from .submission import PARSER, Submission
+from .submission import PARSER, Submission, never_shown
 from .translations import FORMAT, PERCENT, PERCENT_MAP, Entry, Formatting, read, source_path
 from .wrappers import SOURCE_ADDON, SOURCE_KODI, SOURCE_OTHER, SOURCE_UNKNOWN, FileFacts, Resolver
 
@@ -300,7 +300,7 @@ def _settings_text_rows(sub: Submission) -> list[dict]:
         return []
     rows = []
     for node in root.iter():
-        if not isinstance(node.tag, str) or node.tag == "setting" and _hidden(node):
+        if not isinstance(node.tag, str) or node.tag == "setting" and never_shown(node):
             continue
         # an option's label is a fixed value such as a language's own name
         values = [node.get("help")] + ([node.get("label")] if node.tag != "option" else [])
@@ -311,9 +311,3 @@ def _settings_text_rows(sub: Submission) -> list[dict]:
                 rows.append(finding("strings.hardcoded-ui", sub.abs(rel), node.sourceline or 0, value[:60],
                                     f"\"{value[:60]}\" in settings.xml is shown untranslated; use a string id"))
     return rows
-
-
-def _hidden(setting) -> bool:
-    """True when a setting is never shown, by its visible attribute or its <visible> element."""
-    return (setting.get("visible") or "").strip().lower() == "false" or \
-        any((child.text or "").strip().lower() == "false" for child in setting if child.tag == "visible")
