@@ -12,10 +12,13 @@ import xml.etree.ElementTree as StdET
 from lxml import etree as ET
 
 from ..libs.addon.addon import Addon
+from .access import last_name
 from .names import Names, file_names
+from .origins import finder
 from .releases import display, lower
 from .rules import HINT, WARNING, finding
 from .submission import PARSER, Submission
+from .wrappers import other_addon
 
 PREFIXED = re.compile(r"^\s*xbmc\.([a-z][\w.]*)", re.IGNORECASE)
 INSTALL = re.compile(r"^\s*(?:xbmc\.)?installaddon\(", re.IGNORECASE)
@@ -79,6 +82,8 @@ DOCUMENTED = {
 # documented as deprecated, but the replacement leaves an open settings dialog on the old value
 DOCUMENTED_SETTERS = {f"xbmcaddon.Addon.setSetting{kind}": f"Addon().getSettings().set{kind}()"
                       for kind in SETTING_KINDS}
+ADDON_SETTERS = {"setSetting", *(f"setSetting{kind}" for kind in SETTING_KINDS)}
+SETTINGS_SETTERS = {f"set{kind}{many}" for kind in SETTING_KINDS for many in ("", "List")}
 BROAD = {"Exception", "BaseException"}
 
 
@@ -346,7 +351,7 @@ def _keywords(node: ast.Call) -> set[str]:
 
 
 def _call_rows(sub: Submission, rel: str, node: ast.Call, called: str | None, names: Names) -> list[dict]:
-    """Rows for one call: removed arguments, resume keys, zero waits, builtins and JSON-RPC."""
+    """Rows for one call: arguments, resume keys, waits, other add-ons, builtins and JSON-RPC."""
     path, line, rows = sub.abs(rel), node.lineno, []
     keywords = _keywords(node)
     removed = None
@@ -375,8 +380,32 @@ def _call_rows(sub: Submission, rel: str, node: ast.Call, called: str | None, na
         rows.append(finding("py.waitforabort-zero", path, line, "waitForAbort",
                             "waitForAbort with a timeout of 0 or less waits until Kodi exits; give a positive "
                             "number of seconds"))
-    rows += _builtin_rows(sub, rel, node, called, names, method)
-    return rows
+    return rows + _other_settings_row(sub, rel, node) + _builtin_rows(sub, rel, node, called, names, method)
+
+
+def _other_settings_row(sub: Submission, rel: str, node: ast.Call) -> list[dict]:
+    """The row for a call that changes a setting of another add-on; none for any other call."""
+    changed = _changed_addon(sub, rel, node)
+    if not changed:
+        return []
+    return [finding("py.other-addon-settings", sub.abs(rel), node.lineno, changed,
+                    f"{last_name(node)} changes a setting of {changed}; the Kodi repo lets an add-on change only its "
+                    f"own settings, even when both add-ons are yours, so leave the change to {changed}")]
+
+
+def _changed_addon(sub: Submission, rel: str, node: ast.Call) -> str:
+    """Id of the other add-on whose setting the call changes, on its Addon or Settings object."""
+    if not isinstance(node.func, ast.Attribute):
+        return ""
+    holder = node.func.value
+    if node.func.attr in ADDON_SETTERS:
+        return other_addon(sub, rel, holder)
+    if node.func.attr not in SETTINGS_SETTERS:
+        return ""
+    stores = [holder] if isinstance(holder, ast.Call) else finder(sub).bindings(rel, holder)
+    owners = [other_addon(sub, rel, store.func.value) if isinstance(store, ast.Call) and
+              isinstance(store.func, ast.Attribute) and store.func.attr == "getSettings" else "" for store in stores]
+    return owners[0] if owners and all(owners) else ""
 
 
 def _literal(node) -> str:

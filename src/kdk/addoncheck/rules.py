@@ -153,6 +153,7 @@ RULES = {
                              "addon_data warn, and an advancedsettings.xml read of a setting no API offers is a "
                              "hint. A yes/no dialog or setting deciding the call lowers Kodi's files and reads a "
                              "step; an untraced database name is a hint."),
+    "py.other-addon-settings": (ERROR, "A setting of another add-on changed."),
     "py.requests-timeout": (HINT, "A web request without a timeout."),
     "py.strptime": (HINT, "datetime.strptime, which can raise TypeError after its first use in Kodi."),
     "py.vendored-module": (HINT, "Bundled code the Kodi repo ships as a module add-on."),

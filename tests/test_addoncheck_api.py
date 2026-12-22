@@ -2,7 +2,7 @@
 
 import unittest
 
-from addons import AddonCase, clean_files
+from addons import AddonCase, addon_xml, clean_files
 
 HEADER = "import json\nimport xbmc\nimport xbmcaddon\nimport xbmcgui\nimport xbmcvfs\n"
 
@@ -225,6 +225,35 @@ class TestCalls(AddonCase):
                 "xbmc.executeJSONRPC(json.dumps({'jsonrpc': '2.0', 'method': 'videolibrary.getmovies', 'id': 1}))\n")
         self.assertEqual(sorted(r["subject"] for r in self.rows(code(body), "api.jsonrpc")),
                          ["VideoLibrary.GetMovies nope", "VideoLibrary.GetMoviez"])
+
+
+class TestOtherSettings(AddonCase):
+    """The rule for changes to another add-on's settings."""
+
+    def test_every_setter(self):
+        """Each setter on another add-on is an error naming it, however the code holds it."""
+        body = ("OTHER = 'plugin.video.other'\nother = xbmcaddon.Addon(OTHER)\nother.setSetting('a', '')\n"
+                "xbmcaddon.Addon(id='plugin.video.other').setSettingBool('b', True)\n"
+                "other.getSettings().setString('c', '')\nstore = other.getSettings()\nstore.setIntList('d', [1])\n"
+                "class Keys:\n    def __init__(self):\n        self.old = xbmcaddon.Addon('plugin.video.other')\n"
+                "    def clear(self):\n        self.old.setSetting('e', '')\n")
+        rows = self.rows(code(body), "py.other-addon-settings")
+        self.assertEqual([r["line"] for r in rows], [8, 9, 10, 12, 17])
+        self.assertEqual({(r["subject"], r["severity"]) for r in rows}, {("plugin.video.other", "error")})
+
+    def test_required_addon(self):
+        """A required add-on's settings are not its dependents' to change either."""
+        imports = '    <import addon="xbmc.python" version="3.0.0"/>\n    <import addon="plugin.video.other" version="1.0.0"/>'
+        files = {**code("xbmcaddon.Addon('plugin.video.other').setSetting('a', '')\n"), "addon.xml": addon_xml(imports=imports)}
+        self.assertEqual([r["line"] for r in self.rows(files, "py.other-addon-settings")], [6])
+
+    def test_own_settings_and_reads(self):
+        """The add-on's own settings, an id only known at run time and reads give no row."""
+        body = ("import sys\nxbmcaddon.Addon('script.test').setSetting('a', '')\nxbmcaddon.Addon().setSetting('a', '')\n"
+                "xbmcaddon.Addon().getSettings().setBool('a', True)\nxbmcaddon.Addon(sys.argv[1]).setSetting('a', '')\n"
+                "x = xbmcaddon.Addon('plugin.video.other').getSetting('a')\n"
+                "store = xbmcaddon.Addon('plugin.video.other').getSettings()\ny = store.getString('b')\n")
+        self.assertEqual(self.rows(code(body), "py.other-addon-settings"), [])
 
 
 class TestKodiFloor(AddonCase):

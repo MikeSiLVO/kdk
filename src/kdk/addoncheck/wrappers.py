@@ -58,12 +58,14 @@ def _addon_id(sub, rel, call):
     return given.value if isinstance(given, ast.Constant) and isinstance(given.value, str) else ""
 
 
-def _other_addon(sub, rel, node, depth=0):
-    """True for an Addon() of another add-on's id, or a name or self attribute only set to one."""
+def other_addon(sub, rel, node, depth=0):
+    """Id of another add-on behind an Addon() call, or a name or self attribute only set to one."""
     if isinstance(node, ast.Call):
-        return last_name(node) == "Addon" and _addon_id(sub, rel, node) not in ("", sub.addon_id)
+        given = _addon_id(sub, rel, node) if last_name(node) == "Addon" else ""
+        return given if given != sub.addon_id else ""
     values = origins.finder(sub).bindings(rel, node) if depth < _ALIAS_DEPTH else []
-    return bool(values) and all(_other_addon(sub, rel, value, depth + 1) for value in values)
+    found = [other_addon(sub, rel, value, depth + 1) for value in values]
+    return found[0] if found and all(found) else ""
 
 
 def _passes_param(call, param):
@@ -99,7 +101,7 @@ class FileFacts:
     def callee(self, node):
         """Callee text of a call target; every lookup in another add-on's strings gets the same."""
         if isinstance(node, ast.Attribute) and node.attr == _LOOKUP and \
-                _other_addon(self.sub, self.rel, node.value):
+                other_addon(self.sub, self.rel, node.value):
             return _OTHER_LOOKUP
         return callee_text(node)
 
