@@ -36,12 +36,12 @@ class InfoProvider(LoaderMixin, CheckerMixin):
         return issues_by_file(self, paths, count) if count > 1 else super()._issues_by_file(paths)
 
     def repo_versions(self) -> dict[str, str] | None:
-        """Version of each add-on in the release's repo; None if off or, with a notice, no list."""
+        """Version of each repo add-on, may download; None if off or, with a notice, no list."""
         folder = self.settings.get("repo_index")
         if not self.addon or not (folder or self.settings.get("repo_import_check")):
             return None
         release = self.addon.api_version
-        fault = f"{folder} has no readable {release}.xml.gz"
+        fault = f"No usable {release}.xml.gz in the index folder"
         if not folder:
             folder = str(cache_root() / "repo")
             fault = f"The add-on list for {self.addon.release_label(release)} could not be downloaded"

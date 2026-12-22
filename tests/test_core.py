@@ -120,6 +120,7 @@ def test_imports_are_checked_against_the_index_given(tmp_path, monkeypatch):
     shutil.rmtree(tmp_path / "skin.clean")
     rows, notices, asked = _import_run(tmp_path, monkeypatch, wanted, config_overrides={"repo_index": str(tmp_path)})
     assert (rows, len(notices), asked) == ([], 1, 0)
+    assert str(tmp_path) not in notices[0]
 
 
 @pytest.mark.parametrize("kwargs, downloads", [
