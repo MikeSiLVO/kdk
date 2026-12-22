@@ -250,6 +250,7 @@ class _ValidationWorker(QObject):
             result = validate_skin(
                 self._skin_path,
                 config_overrides={"kodi_release": self._release},
+                online=True,
                 progress_callback=lambda s, t, m: self.progress.emit(s, t, m),
                 cancel=self.cancel,
             )

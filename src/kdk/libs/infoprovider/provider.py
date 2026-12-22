@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from ...output.cache import cache_root
+from ..addon.repository import list_path, read_versions, refresh_list
 from .loader import LoaderMixin
 from .checker import CheckerMixin
 
 
 class InfoProvider(LoaderMixin, CheckerMixin):
+    """Entry point for one skin: loading its files and running the checks."""
+
     def __init__(self):
         self.addon = None
         self.template_root = None
@@ -23,3 +27,19 @@ class InfoProvider(LoaderMixin, CheckerMixin):
         self.template_values: dict = {}
         self.settings: dict = {}
         self.kodi_path: str | None = None
+
+    def repo_versions(self) -> dict[str, str] | None:
+        """Version of each add-on in the release's repo; None if off or, with a notice, no list."""
+        folder = self.settings.get("repo_index")
+        if not self.addon or not (folder or self.settings.get("repo_import_check")):
+            return None
+        release = self.addon.api_version
+        fault = f"{folder} has no readable {release}.xml.gz"
+        if not folder:
+            folder = str(cache_root() / "repo")
+            fault = f"The add-on list for {self.addon.release_label(release)} could not be downloaded"
+            refresh_list(folder, release)
+        versions = read_versions(list_path(folder, release))
+        if versions is None:
+            self.addon.add_notice(f"{fault}, so the skin's imports were not checked against the Kodi repo")
+        return versions

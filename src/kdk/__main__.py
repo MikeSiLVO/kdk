@@ -64,8 +64,10 @@ def exit_code(issues, args):
 
 
 def overrides_from(args):
-    """Settings the --language, --kodi-path and --release flags set, beating both config files."""
+    """Settings --language, --kodi-path, --release and --index set, beating both config files."""
     overrides = {}
+    if args.index:
+        overrides["repo_index"] = args.index
     if args.language:
         overrides["language"] = args.language
     if args.kodi_path:
@@ -95,7 +97,8 @@ def cmd_validate(args):
     else:
         from kdk.output.progress import RunProgress
         with RunProgress(skin_path, len(CHECK_SEQUENCE)) as bar:
-            result = validate_skin(skin_path, config_overrides=overrides, isolated=args.isolated, progress_callback=bar.update)
+            result = validate_skin(skin_path, config_overrides=overrides, isolated=args.isolated,
+                                   online=update.at_terminal(args), progress_callback=bar.update)
 
     if result["error"]:
         return fail(result["error"], args.json)
@@ -347,6 +350,8 @@ def main():
     p_validate.add_argument("--kodi-path", help="Path to Kodi installation")
     p_validate.add_argument("--release", choices=[r["name"] for r in Addon.RELEASES],
                             help="Kodi release to check against, instead of the one addon.xml gives")
+    p_validate.add_argument("--index", metavar="DIR",
+                            help="Folder holding <release>.xml.gz, the Kodi repo's add-on list to check imports against")
     p_validate.add_argument("--isolated", action="store_true",
                             help="Ignore the user config and the skin's .kdk.json")
     add_filters(p_validate)
@@ -371,6 +376,8 @@ def main():
     p_compare.add_argument("--kodi-path", help="Path to Kodi installation")
     p_compare.add_argument("--release", choices=[r["name"] for r in Addon.RELEASES],
                            help="Kodi release to check against, instead of the one addon.xml gives")
+    p_compare.add_argument("--index", metavar="DIR",
+                           help="Folder holding <release>.xml.gz, the Kodi repo's add-on list to check imports against")
     p_compare.add_argument("--isolated", action="store_true",
                            help="Ignore the user config and the skin's .kdk.json")
     p_compare.add_argument("--show-include-warnings", action="store_true",

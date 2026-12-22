@@ -45,17 +45,33 @@ def filter_include_warnings(all_issues: dict) -> dict:
     return filtered
 
 
+def _run_check(provider: InfoProvider, name: str, method_name: str, progress: Callable[[str], None]) -> list[dict]:
+    """Run one check for its issues; a crash gives one error row and a notice instead."""
+    try:
+        return getattr(provider, method_name)(progress_callback=progress) or []
+    except Cancelled:
+        raise
+    except Exception as e:
+        logger.error("Check %s failed: %s", name, e, exc_info=True)
+        provider.addon.add_notice(f"The {name} check failed, so its results are missing: {e}")
+        # without a severity the row is filtered out and the run exits 0
+        return [{"message": f"Check failed: {e}", "file": "", "line": 0, "severity": SEVERITY_ERROR,
+                 "rule": "kdk.check-failed", "subject": name}]
+
+
 def validate_skin(
     skin_path: str,
     *,
     config_overrides: dict | None = None,
     isolated: bool = False,
+    online: bool = False,
     progress_callback: Callable[[int, int, str], None] | None = None,
     cancel: threading.Event | None = None,
 ) -> dict:
-    """Validate a skin with every check; returns the result or an error, or raises Cancelled."""
+    """Validate a skin, offline unless asked; returns the result or error, or raises Cancelled."""
     skin_path = os.path.abspath(skin_path)
     config = load_config(skin_path, config_overrides, isolated)
+    config["repo_import_check"] = online and config["repo_import_check"]
     settings = Settings(config)
     total_steps = len(CHECK_SEQUENCE)
 
@@ -119,23 +135,7 @@ def validate_skin(
         def step_progress(message, _step=step, _name=name):
             progress(_step, f"{_name}: {message}")
 
-        method = getattr(provider, method_name, None)
-        if method:
-            try:
-                all_issues[name] = method(progress_callback=step_progress) or []
-            except Cancelled:
-                raise
-            except Exception as e:
-                logger.error("Check %s failed: %s", name, e, exc_info=True)
-                provider.addon.add_notice(f"The {name} check failed, so its results are missing: {e}")
-                # without a severity the row is filtered out and the run exits 0
-                all_issues[name] = [{
-                    "message": f"Check failed: {e}",
-                    "file": "", "line": 0, "severity": SEVERITY_ERROR,
-                    "rule": "kdk.check-failed", "subject": name,
-                }]
-        else:
-            logger.warning("Check method %s not found", method_name)
+        all_issues[name] = _run_check(provider, name, method_name, step_progress)
 
     duration = time.time() - start_time
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")

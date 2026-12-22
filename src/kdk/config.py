@@ -29,6 +29,8 @@ DEFAULTS = {
     # or empty string for OS default (no line number support)
     "editor": "",
     "update_check": True,
+    "repo_import_check": True,
+    "repo_index": "",
 }
 
 # {file} and {line} are substituted at call time. Sublime is handled specially

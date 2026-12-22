@@ -15,7 +15,7 @@ PANES = (("bottom", "Below the list"), ("right", "Right of the list"))
 
 
 class SettingsDialog(QDialog):
-    """Dialog for the Kodi path, language, editor, detail pane and update check."""
+    """Dialog for the Kodi path, language, editor, detail pane, update check and import check."""
 
     def __init__(self, parent: QWidget, config: dict, pane: str):
         super().__init__(parent)
@@ -63,6 +63,10 @@ class SettingsDialog(QDialog):
         self.update_cb = QCheckBox("Check for new releases once a day")
         self.update_cb.setChecked(bool(config.get("update_check", True)))
         form.addRow("", self.update_cb)
+        self.imports_cb = QCheckBox("Check skin imports against the Kodi repo")
+        self.imports_cb.setToolTip("Needs access to mirrors.kodi.tv.")
+        self.imports_cb.setChecked(bool(config.get("repo_import_check", True)))
+        form.addRow("", self.imports_cb)
         root.addLayout(form)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
@@ -108,6 +112,7 @@ class SettingsDialog(QDialog):
             "language": self.language_edit.text().strip() or DEFAULTS["language"],
             "editor": self.editor_combo.currentData(),
             "update_check": self.update_cb.isChecked(),
+            "repo_import_check": self.imports_cb.isChecked(),
         }
 
     def pane(self) -> str:

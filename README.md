@@ -73,6 +73,7 @@ kdk validate --list            # Print every issue instead of the picker
 kdk validate --quiet           # Summary only
 kdk validate --report          # Also save a text report in Downloads
 kdk validate -o report.txt     # Save the text report to this path
+kdk validate --index <folder>  # Check imports against the Kodi repo lists in the folder
 ```
 
 On a terminal `validate` ends with a category picker. Redirected or piped it
@@ -248,7 +249,7 @@ Settings are loaded in priority order:
 4. Built-in defaults
 
 `--isolated` skips both config files, so only CLI flags and the defaults apply.
-The GUI's Settings dialog writes `kodi_path`, `language`, `editor` and `update_check` to the user config. The GUI picks the Kodi release per skin in its header instead of `kodi_release`, and drops a pick once the skin's addon.xml implies that release itself. The window keeps its own state under `gui`: size, detail pane position and sizes, columns, filters, grouping, recent skins and the release picked per skin.
+The GUI's Settings dialog writes `kodi_path`, `language`, `editor`, `update_check` and `repo_import_check` to the user config. The GUI picks the Kodi release per skin in its header instead of `kodi_release`, and drops a pick once the skin's addon.xml implies that release itself. The window keeps its own state under `gui`: size, detail pane position and sizes, columns, filters, grouping, recent skins and the release picked per skin.
 
 Example config file:
 
@@ -266,6 +267,8 @@ Example config file:
 | `language` | `"resource.language.en_gb"` | Language of the skin's `strings.po` that label ids are looked up in, as the folder name or its code (`en_gb`). |
 | `validation_exclude` | `["shortcuts"]` | Folder or file names XML Validation skips, matched against any part of the path. |
 | `editor` | `""` | Editor the GUI opens an issue in: `code`, `sublime`, `notepad++`, `vim`, `nano`, `kate` or `gedit`. Empty opens the file in the system's default app, without going to the line. |
+| `repo_import_check` | `true` | The GUI, and `kdk validate` in a terminal, report an add-on the skin imports that the Kodi repo of the release checked does not hold, or holds only in an older version. Needs access to mirrors.kodi.tv. Runs in CI and runs with `--json`, `--github`, `--quiet` or `--isolated` check imports only with `--index` or `repo_index`. |
+| `repo_index` | `""` | Folder holding the Kodi repo's add-on lists, used in place of mirrors.kodi.tv, as `--index` does, also with `repo_import_check` off. It holds `<release>.xml.gz`, saved from `https://mirrors.kodi.tv/addons/<release>/addons.xml.gz`. |
 | `update_check` | `true` | The GUI, and `kdk validate` in a terminal, say when a newer kdk is out. Runs in CI and runs with `--json`, `--github`, `--quiet` or `--isolated` never check. Setting `KDK_NO_UPDATE_CHECK=1` in the environment also turns it off. |
 
 ## License

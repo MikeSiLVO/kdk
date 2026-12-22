@@ -75,13 +75,16 @@ def enabled() -> bool:
     return bool(load_config().get("update_check", True))
 
 
-def cli_wanted(args) -> bool:
-    """True with the check on at a terminal: no CI, machine output, quiet or isolated run."""
+def at_terminal(args) -> bool:
+    """True for a run a person watches: no CI, machine output, quiet or isolated run."""
     if any(getattr(args, flag, False) for flag in ("json", "github", "quiet", "isolated")):
         return False
-    if os.environ.get("CI") or not sys.stderr.isatty():
-        return False
-    return enabled()
+    return not os.environ.get("CI") and sys.stderr.isatty()
+
+
+def cli_wanted(args) -> bool:
+    """True when the check is on and a person watches the run."""
+    return at_terminal(args) and enabled()
 
 
 class Lookup:
