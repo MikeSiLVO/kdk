@@ -314,6 +314,9 @@ class TestHabits(AddonCase):
 
 
 KEYMAP = "import xbmcaddon\nimport xbmcgui\nimport xbmcvfs\nKM = 'special://profile/keymaps/mine.xml'\n"
+NEW_SETTINGS = ('<settings version="1"><section id="script.test"><category id="a" label="32000"><group id="1">{}'
+                '</group></category></section></settings>')
+OLD_SETTINGS = '<settings><category label="32000">{}</category></settings>'
 
 
 class TestKodiFiles(AddonCase):
@@ -385,11 +388,32 @@ class TestKodiFiles(AddonCase):
 
     def test_setting_guard(self):
         """A write warns under a setting test, or after an early return on a name holding one."""
+        settings = {"resources/settings.xml": NEW_SETTINGS.format('<setting id="keymap" type="boolean"/>')}
         body = (KEYMAP + "ADDON = xbmcaddon.Addon()\ndef save():\n    enabled = ADDON.getSettingBool('keymap')\n"
                 "    if not enabled:\n        return\n    xbmcvfs.File(KM, 'w')\n")
-        self.assertEqual(self.kodi_rows(code(body)), [("main.py", 4, "warning")])
+        self.assertEqual(self.kodi_rows({**code(body), **settings}), [("main.py", 4, "warning")])
         body = KEYMAP + "if xbmcaddon.Addon().getSettings().getBool('keymap'):\n    xbmcvfs.delete(KM)\n"
-        self.assertEqual(self.kodi_rows(code(body)), [("main.py", 4, "warning")])
+        self.assertEqual(self.kodi_rows({**code(body), **settings}), [("main.py", 4, "warning")])
+        body = KEYMAP + "def save(name):\n    if xbmcaddon.Addon().getSetting(name):\n        xbmcvfs.delete(KM)\n"
+        self.assertEqual(self.kodi_rows({**code(body), **settings}), [("main.py", 4, "warning")])
+
+    def test_settings_that_ask(self):
+        """A shown on/off setting or option list asks the user; a text or hidden one does not."""
+        body = KEYMAP + "if xbmcaddon.Addon().getSetting('keymap'):\n    xbmcvfs.delete(KM)\n"
+        options = '<constraints><options><option label="32000">0</option></options></constraints>'
+        for layout, setting, severity in (
+                (NEW_SETTINGS, '<setting id="keymap" type="boolean"><level>3</level></setting>', "warning"),
+                (NEW_SETTINGS, f'<setting id="keymap" type="integer">{options}</setting>', "warning"),
+                (OLD_SETTINGS, '<setting id="keymap" type="bool" visible="eq(-1,true)"/>', "warning"),
+                (OLD_SETTINGS, '<setting id="keymap" type="labelenum" values="a|b"/>', "warning"),
+                (NEW_SETTINGS, '<setting id="keymap" type="string"/>', "error"),
+                (NEW_SETTINGS, '<setting id="keymap" type="boolean"><visible>false</visible></setting>', "error"),
+                (NEW_SETTINGS, '<setting id="keymap" type="boolean"><level>4</level></setting>', "error"),
+                (OLD_SETTINGS, '<setting id="keymap" type="text" option="hidden"/>', "error"),
+                (OLD_SETTINGS, '<setting id="other" type="bool"/>', "error")):
+            with self.subTest(setting):
+                files = {**code(body), "resources/settings.xml": layout.format(setting)}
+                self.assertEqual(self.kodi_rows(files), [("main.py", 4, severity)])
 
     def test_guard_in_the_caller(self):
         """A write in a helper every caller guards warns; one unguarded caller makes it an error."""

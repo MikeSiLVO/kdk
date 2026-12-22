@@ -6,10 +6,12 @@ import ast
 import re
 from typing import Callable, NamedTuple, cast
 
+from lxml import etree as ET
+
 from . import advanced
 from .names import Names, file_names, module_file
 from .rules import ERROR, HINT, WARNING, finding
-from .submission import Submission
+from .submission import PARSER, Submission, never_shown
 
 KODI_FILES = re.compile(r"special://(?:(?:home/)?userdata|(?:master)?profile)/keymaps|advancedsettings\.xml|"
                         r"guisettings\.xml|(?<![\w.])sources\.xml", re.IGNORECASE)
@@ -38,6 +40,8 @@ PATH_WRITES = {"write_text", "write_bytes", "unlink", "touch", "mkdir", "rmdir",
 CHECKS = {"exists", "isfile", "isdir", "getmtime", "getsize", "stat", "Stat", "is_file", "is_dir"}
 
 SETTING_READ = re.compile(r"get(?:setting)?(?:as)?(?:bool(?:ean)?|int(?:eger)?|number|float|str(?:ing)?)?(?:list)?")
+# setting types that are a switch or a list to pick from without an <options> element
+PICKED_TYPES = {"boolean", "bool", "enum", "labelenum", "select", "fileenum", "rangeofnum"}
 
 DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 EXITS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
@@ -76,6 +80,7 @@ class FileContext(NamedTuple):
     parents: dict[ast.AST, ast.AST]
     returns: dict[ast.AST, list[ast.expr]]
     sinks: list[tuple[ast.Call, ast.expr, bool]]
+    choices: frozenset[str]
 
 
 class Trace(NamedTuple):
@@ -278,7 +283,7 @@ def _imported_sources(rel: str, imports: list[tuple[str, str, str]],
 
 
 def _context(sub: Submission, rel: str, tree: ast.Module) -> FileContext:
-    """The file's names, bindings, own calls, parents, returns and file calls."""
+    """The file's names, bindings, own calls, parents, returns, file calls; the add-on's choices."""
     names = file_names(sub, rel)
     own_open = "open" in names.bound or any(
         (isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == "open") or
@@ -286,7 +291,8 @@ def _context(sub: Submission, rel: str, tree: ast.Module) -> FileContext:
     sinks = [(call, path, writes) for call in ast.walk(tree) if isinstance(call, ast.Call)
              for path, writes in _accesses(call, names, own_open)]
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    return FileContext(tree, names, _binding_keys(tree), _local_calls(tree, names), parents, _returns(tree), sinks)
+    return FileContext(tree, names, _binding_keys(tree), _local_calls(tree, names), parents, _returns(tree), sinks,
+                       _choices(sub))
 
 
 def _accesses(node: ast.Call, names: Names, own_open: bool) -> list[tuple[ast.expr, bool]]:
@@ -510,7 +516,7 @@ def _row(sub: Submission, rel: str, context: FileContext, source: Source, reache
     elif _confirmed(call, context):
         tail = "a yes/no dialog or a setting decides whether it runs, as the Kodi repo asks"
     else:
-        tail = "nothing seen asks the user first, with a yes/no dialog or a setting, as the Kodi repo requires"
+        tail = "nothing seen asks the user first, with a yes/no dialog or an on/off setting, as the Kodi repo requires"
     line = source.node.lineno if source.node else call.lineno
     return finding("py.kodi-files", sub.abs(rel), line, source.text, f"{lead}; {tail}", severity)
 
@@ -541,35 +547,36 @@ def _severity(kind: str, writes: bool, call: ast.Call, context: FileContext) -> 
 
 
 def _confirmed(call: ast.Call, context: FileContext, depth: int = 0) -> bool:
-    """True when a yes/no dialog or setting decides the call, in its function or in every caller."""
+    """True when a yes/no dialog or picked setting decides the call or its every caller."""
     parents = context.parents
     node, scope = call, None
     while node in parents and scope is None:
         node = parents[node]
         if isinstance(node, (*DEFS, ast.Lambda)):
             scope = node
-    asked = _asked_names(scope, context.tree)
+    asked = _asked_names(scope, context.tree, context.choices)
     node = call
     while node in parents and node is not scope:
         node = parents[node]
-        if isinstance(node, (ast.If, ast.While, ast.IfExp)) and _asks(node.test, asked):
+        if isinstance(node, (ast.If, ast.While, ast.IfExp)) and _asks(node.test, asked, context.choices):
             return True
     body = [scope] if scope is not None else [s for s in context.tree.body if not isinstance(s, (*DEFS, ast.ClassDef))]
-    if any(isinstance(n, ast.If) and n.lineno < call.lineno and _asks(n.test, asked) and
+    if any(isinstance(n, ast.If) and n.lineno < call.lineno and _asks(n.test, asked, context.choices) and
            any(isinstance(s, EXITS) for s in n.body) for statement in body for n in ast.walk(statement)):
         return True
     callers = [c for c, functions in context.calls.items() if scope in functions]
     return depth < 2 and bool(callers) and all(_confirmed(c, context, depth + 1) for c in callers)
 
 
-def _asked_names(scope: ast.AST | None, tree: ast.Module) -> set[str]:
-    """Names and ".attr" self attributes the function or module sets from an answer or setting."""
+def _asked_names(scope: ast.AST | None, tree: ast.Module, choices: frozenset[str]) -> set[str]:
+    """Names and ".attr" self attributes function or module sets by an answer or picked setting."""
     statements = [scope] if scope is not None else []
     statements += [s for s in tree.body if not isinstance(s, (*DEFS, ast.ClassDef))]
     asked: set[str] = set()
     for _ in range(2):
         for node in (n for s in statements for n in ast.walk(s)):
-            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and _asks(node.value, asked):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and \
+                    _asks(node.value, asked, choices):
                 for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
                     asked |= {n.id for n in ast.walk(target) if isinstance(n, ast.Name)}
                     if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and \
@@ -578,11 +585,11 @@ def _asked_names(scope: ast.AST | None, tree: ast.Module) -> set[str]:
     return asked
 
 
-def _asks(expr: ast.AST, asked: set[str]) -> bool:
-    """True when the expression uses a yes/no answer or setting, itself or through an asked name."""
+def _asks(expr: ast.AST, asked: set[str], choices: frozenset[str]) -> bool:
+    """True when it uses a yes/no answer or a setting the user picks, itself or by an asked name."""
     for node in ast.walk(expr):
         if isinstance(node, ast.Call):
-            if "yesno" in last_name(node).lower() or setting_read(node):
+            if "yesno" in last_name(node).lower() or _picked(node, choices):
                 return True
         elif isinstance(node, ast.Name) and node.id in asked:
             return True
@@ -590,6 +597,25 @@ def _asks(expr: ast.AST, asked: set[str]) -> bool:
                 node.value.id in ("self", "cls") and "." + node.attr in asked:
             return True
     return False
+
+
+def _picked(node: ast.Call, choices: frozenset[str]) -> bool:
+    """True for a read of a setting the user picks, or of one whose id is not written out."""
+    setting = argument(node, 0, "id")
+    return setting_read(node) and (not isinstance(setting, ast.Constant) or setting.value in choices)
+
+
+def _choices(sub: Submission) -> frozenset[str]:
+    """Ids of the settings shown to the user as on/off or as a list of options."""
+    rel = "resources/settings.xml"
+    if rel not in sub.files:
+        return frozenset()
+    try:
+        root = ET.parse(sub.abs(rel), PARSER).getroot()
+    except (OSError, ET.XMLSyntaxError):
+        return frozenset()
+    return frozenset(node.get("id") or "" for node in root.iter("setting") if not never_shown(node) and
+                     (node.get("type") in PICKED_TYPES or node.find("constraints/options") is not None))
 
 
 def setting_read(node: ast.Call) -> bool:
