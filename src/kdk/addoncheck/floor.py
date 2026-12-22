@@ -9,7 +9,7 @@ import os
 import re
 from typing import NamedTuple, cast
 
-from .access import last_name
+from .access import _binding_keys, last_name
 from .api import BROAD, _caught, _keywords
 from .names import RETURNS, Names, _key, file_names
 from .origins import finder, own_nodes
@@ -147,19 +147,43 @@ def _classes(names: Names, values: list[ast.expr]) -> set[str]:
     return found
 
 
-def _guarded(sub: Submission, rel: str, use: Use, node: ast.AST, depth: int = 0) -> bool:
+def _guarded(sub: Submission, rel: str, use: Use, node: ast.AST, depth: int = 0, near: bool = True) -> bool:
     """True when older Kodi skips the node or its error is caught, here or in every caller."""
     parents = _parents_of(sub, rel)
     child, parent = node, parents.get(node)
     while parent is not None:
-        if _catches(child, parent, use.error, not depth) or any(
+        if _catches(child, parent, use.error, near) or any(
                 _asks_kodi(sub, rel, test) for test in _tests_before(child, parent)):
             return True
+        if isinstance(parent, ast.Lambda) and _all_guarded(sub, _lambda_calls(sub, rel, parent), use, depth, near):
+            return True
         if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            calls = _calls(sub, parent.name) if depth < CALLER_DEPTH else []
-            return bool(calls) and all(_guarded(sub, file, use, call, depth + 1) for file, call in calls)
+            return _all_guarded(sub, _calls(sub, parent.name), use, depth, False)
         child, parent = parent, parents.get(parent)
     return False
+
+
+def _all_guarded(sub: Submission, calls: list[tuple[str, ast.Call]], use: Use, depth: int, near: bool) -> bool:
+    """True when there are calls and all are guarded; False once the caller depth is reached."""
+    return bool(calls) and depth < CALLER_DEPTH and all(
+        _guarded(sub, rel, use, call, depth + 1, near) for rel, call in calls)
+
+
+def _lambda_calls(sub: Submission, rel: str, node: ast.Lambda) -> list[tuple[str, ast.Call]]:
+    """File and calls of the name an assignment or loop gives a lambda; empty with other uses."""
+    parents = _parents_of(sub, rel)
+    value = parents[node] if isinstance(parents[node], (ast.Tuple, ast.List, ast.Set)) else node
+    holder = parents[value]
+    targets = holder.targets if isinstance(holder, ast.Assign) else \
+        [holder.target] if isinstance(holder, (ast.For, ast.AsyncFor, ast.comprehension)) else []
+    bound = [target for target in targets if isinstance(target, ast.Name)]
+    if len(bound) < len(targets):
+        return []
+    keys = _binding_keys(sub.trees()[rel])
+    held = {keys[target] for target in bound}
+    uses = [name for name, key in keys.items() if key in held and isinstance(name.ctx, ast.Load)]
+    calls = [(rel, parents[name]) for name in uses if getattr(parents[name], "func", None) is name]
+    return calls if len(calls) == len(uses) else []
 
 
 def _calls(sub: Submission, name: str) -> list[tuple[str, ast.Call]]:

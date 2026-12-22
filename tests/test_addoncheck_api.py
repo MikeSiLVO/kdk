@@ -338,6 +338,21 @@ class TestKodiFloor(AddonCase):
             with self.subTest(body):
                 self.assertEqual(self.subjects(head + body), ["xbmcgui.ListItem.setCount"])
 
+    def test_lambda_guarded_where_called(self):
+        """A lambda passes only when every use of the name it is given is a guarded call."""
+        head = "li = xbmcgui.ListItem('a')\n"
+        loop = "for read in (lambda: li.setCount(1), li.getLabel):\n"
+        caught = "    try:\n        x = str(read())\n    except Exception:\n        continue\n"
+        passing = (loop + caught, "read = lambda: li.setCount(1)\nif KODI_VERSION >= 22:\n    read()\n",
+                   "read = lambda: li.setCount(1)\ntry:\n    read()\nexcept AttributeError:\n    pass\n")
+        failing = (loop + "    read()\n", loop + caught + "    read()\n", loop + caught + "    print(read)\n",
+                   loop + "    try:\n        read()\n    except TypeError:\n        continue\n",
+                   "read = lambda: read() or li.setCount(1)\n", "save(lambda: li.setCount(1))\n")
+        for bodies, subjects in ((passing, []), (failing, ["xbmcgui.ListItem.setCount"])):
+            for body in bodies:
+                with self.subTest(body):
+                    self.assertEqual(self.subjects(head + body), subjects)
+
     def test_unread_annotations(self):
         """A newer class in an annotation fails only where Python evaluates it."""
         body = "def make(detail: xbmc.VideoStreamDetail):\n    return detail\n"
