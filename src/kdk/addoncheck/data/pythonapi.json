@@ -1,0 +1,215 @@
+{
+ "source": {
+  "matrix": "19.5-Matrix f8fdeb6b1b",
+  "nexus": "20.5-Nexus 4b95737efa",
+  "omega": "21.3-Omega a3a448d26b",
+  "piers": "upstream/Piers 6f3170b16c",
+  "q": "upstream/master 09900b8f95"
+ },
+ "names": {
+  "xbmc.Actor": "nexus",
+  "xbmc.AudioStreamDetail": "nexus",
+  "xbmc.InfoTagGame": "nexus",
+  "xbmc.InfoTagMusic.getGenres": "nexus",
+  "xbmc.InfoTagMusic.getLastPlayedAsW3C": "nexus",
+  "xbmc.InfoTagMusic.getYear": "nexus",
+  "xbmc.InfoTagMusic.setAlbum": "nexus",
+  "xbmc.InfoTagMusic.setAlbumArtist": "nexus",
+  "xbmc.InfoTagMusic.setArtist": "nexus",
+  "xbmc.InfoTagMusic.setComment": "nexus",
+  "xbmc.InfoTagMusic.setDbId": "nexus",
+  "xbmc.InfoTagMusic.setDisc": "nexus",
+  "xbmc.InfoTagMusic.setDuration": "nexus",
+  "xbmc.InfoTagMusic.setGenres": "nexus",
+  "xbmc.InfoTagMusic.setLastPlayed": "nexus",
+  "xbmc.InfoTagMusic.setListeners": "nexus",
+  "xbmc.InfoTagMusic.setLyrics": "nexus",
+  "xbmc.InfoTagMusic.setMediaType": "nexus",
+  "xbmc.InfoTagMusic.setMusicBrainzAlbumArtistID": "nexus",
+  "xbmc.InfoTagMusic.setMusicBrainzAlbumID": "nexus",
+  "xbmc.InfoTagMusic.setMusicBrainzArtistID": "nexus",
+  "xbmc.InfoTagMusic.setMusicBrainzReleaseGroupID": "nexus",
+  "xbmc.InfoTagMusic.setMusicBrainzTrackID": "nexus",
+  "xbmc.InfoTagMusic.setPlayCount": "nexus",
+  "xbmc.InfoTagMusic.setRating": "nexus",
+  "xbmc.InfoTagMusic.setReleaseDate": "nexus",
+  "xbmc.InfoTagMusic.setTitle": "nexus",
+  "xbmc.InfoTagMusic.setTrack": "nexus",
+  "xbmc.InfoTagMusic.setURL": "nexus",
+  "xbmc.InfoTagMusic.setUserRating": "nexus",
+  "xbmc.InfoTagMusic.setYear": "nexus",
+  "xbmc.InfoTagPicture": "nexus",
+  "xbmc.InfoTagVideo.addAudioStream": "nexus",
+  "xbmc.InfoTagVideo.addAvailableArtwork": "nexus",
+  "xbmc.InfoTagVideo.addSeason": "nexus",
+  "xbmc.InfoTagVideo.addSeasons": "nexus",
+  "xbmc.InfoTagVideo.addSubtitleStream": "nexus",
+  "xbmc.InfoTagVideo.addVideoStream": "nexus",
+  "xbmc.InfoTagVideo.getActors": "nexus",
+  "xbmc.InfoTagVideo.getDirectors": "nexus",
+  "xbmc.InfoTagVideo.getFirstAiredAsW3C": "nexus",
+  "xbmc.InfoTagVideo.getGenres": "nexus",
+  "xbmc.InfoTagVideo.getLastPlayedAsW3C": "nexus",
+  "xbmc.InfoTagVideo.getPremieredAsW3C": "nexus",
+  "xbmc.InfoTagVideo.getResumeTime": "nexus",
+  "xbmc.InfoTagVideo.getResumeTimeTotal": "nexus",
+  "xbmc.InfoTagVideo.getUniqueID": "nexus",
+  "xbmc.InfoTagVideo.getVotesAsInt": "nexus",
+  "xbmc.InfoTagVideo.getWriters": "nexus",
+  "xbmc.InfoTagVideo.setAlbum": "nexus",
+  "xbmc.InfoTagVideo.setArtists": "nexus",
+  "xbmc.InfoTagVideo.setCast": "nexus",
+  "xbmc.InfoTagVideo.setCountries": "nexus",
+  "xbmc.InfoTagVideo.setDateAdded": "nexus",
+  "xbmc.InfoTagVideo.setDbId": "nexus",
+  "xbmc.InfoTagVideo.setDirectors": "nexus",
+  "xbmc.InfoTagVideo.setDuration": "nexus",
+  "xbmc.InfoTagVideo.setEpisode": "nexus",
+  "xbmc.InfoTagVideo.setEpisodeGuide": "nexus",
+  "xbmc.InfoTagVideo.setFilenameAndPath": "nexus",
+  "xbmc.InfoTagVideo.setFirstAired": "nexus",
+  "xbmc.InfoTagVideo.setGenres": "nexus",
+  "xbmc.InfoTagVideo.setIMDBNumber": "nexus",
+  "xbmc.InfoTagVideo.setLastPlayed": "nexus",
+  "xbmc.InfoTagVideo.setMediaType": "nexus",
+  "xbmc.InfoTagVideo.setMpaa": "nexus",
+  "xbmc.InfoTagVideo.setOriginalTitle": "nexus",
+  "xbmc.InfoTagVideo.setPath": "nexus",
+  "xbmc.InfoTagVideo.setPlaycount": "nexus",
+  "xbmc.InfoTagVideo.setPlot": "nexus",
+  "xbmc.InfoTagVideo.setPlotOutline": "nexus",
+  "xbmc.InfoTagVideo.setPremiered": "nexus",
+  "xbmc.InfoTagVideo.setProductionCode": "nexus",
+  "xbmc.InfoTagVideo.setRating": "nexus",
+  "xbmc.InfoTagVideo.setRatings": "nexus",
+  "xbmc.InfoTagVideo.setResumePoint": "nexus",
+  "xbmc.InfoTagVideo.setSeason": "nexus",
+  "xbmc.InfoTagVideo.setSet": "nexus",
+  "xbmc.InfoTagVideo.setSetId": "nexus",
+  "xbmc.InfoTagVideo.setSetOverview": "nexus",
+  "xbmc.InfoTagVideo.setShowLinks": "nexus",
+  "xbmc.InfoTagVideo.setSortEpisode": "nexus",
+  "xbmc.InfoTagVideo.setSortSeason": "nexus",
+  "xbmc.InfoTagVideo.setSortTitle": "nexus",
+  "xbmc.InfoTagVideo.setStudios": "nexus",
+  "xbmc.InfoTagVideo.setTagLine": "nexus",
+  "xbmc.InfoTagVideo.setTags": "nexus",
+  "xbmc.InfoTagVideo.setTitle": "nexus",
+  "xbmc.InfoTagVideo.setTop250": "nexus",
+  "xbmc.InfoTagVideo.setTrackNumber": "nexus",
+  "xbmc.InfoTagVideo.setTrailer": "nexus",
+  "xbmc.InfoTagVideo.setTvShowStatus": "nexus",
+  "xbmc.InfoTagVideo.setTvShowTitle": "nexus",
+  "xbmc.InfoTagVideo.setUniqueID": "nexus",
+  "xbmc.InfoTagVideo.setUniqueIDs": "nexus",
+  "xbmc.InfoTagVideo.setUserRating": "nexus",
+  "xbmc.InfoTagVideo.setVotes": "nexus",
+  "xbmc.InfoTagVideo.setWriters": "nexus",
+  "xbmc.InfoTagVideo.setYear": "nexus",
+  "xbmc.Player.getGameInfoTag": "nexus",
+  "xbmc.Player.getPlayingItem": "nexus",
+  "xbmc.Player.isPlayingGame": "nexus",
+  "xbmc.SubtitleStreamDetail": "nexus",
+  "xbmc.VideoStreamDetail": "nexus",
+  "xbmcaddon.Addon.getSettings": "nexus",
+  "xbmcaddon.Settings": "nexus",
+  "xbmcgui.Dialog.colorpicker": "nexus",
+  "xbmcgui.ListItem.getDateTime": "nexus",
+  "xbmcgui.ListItem.getGameInfoTag": "nexus",
+  "xbmcgui.ListItem.getPictureInfoTag": "nexus",
+  "xbmcgui.ListItem.isFolder": "nexus",
+  "xbmcgui.ListItem.setDateTime": "nexus",
+  "xbmc.InfoTagMusic.getSongVideoURL": "omega",
+  "xbmc.InfoTagMusic.setSongVideoURL": "omega",
+  "xbmc.InfoTagVideo.setVideoAssetTitle": "omega",
+  "xbmc.InfoTagGame.getAgeRating": "piers",
+  "xbmc.InfoTagGame.getOriginalTitle": "piers",
+  "xbmc.InfoTagGame.getPlayers": "piers",
+  "xbmc.InfoTagGame.getRating": "piers",
+  "xbmc.InfoTagGame.getTags": "piers",
+  "xbmc.InfoTagGame.getTrailer": "piers",
+  "xbmc.InfoTagGame.setAgeRating": "piers",
+  "xbmc.InfoTagGame.setOriginalTitle": "piers",
+  "xbmc.InfoTagGame.setPlayers": "piers",
+  "xbmc.InfoTagGame.setRating": "piers",
+  "xbmc.InfoTagGame.setTags": "piers",
+  "xbmc.InfoTagGame.setTrailer": "piers",
+  "xbmc.InfoTagVideo.getOriginalLanguage": "piers",
+  "xbmc.InfoTagVideo.setAvailableFanart": "piers",
+  "xbmc.InfoTagVideo.setOriginalLanguage": "piers",
+  "xbmc.VideoStreamDetail.getHDRDetail": "piers",
+  "xbmc.VideoStreamDetail.setHDRDetail": "piers",
+  "xbmc.getCecAdapterNames": "piers",
+  "xbmc.getDatabaseName": "piers",
+  "xbmc.getDevicePowerStatus": "piers",
+  "xbmcgui.ControlVideoWindow": "piers",
+  "xbmcgui.ListItem.setCount": "piers",
+  "xbmcgui.ListItem.setFileTitle": "piers",
+  "xbmcgui.ListItem.setOverlay": "piers",
+  "xbmcgui.ListItem.setSize": "piers",
+  "xbmc.ContentGeometry": "q",
+  "xbmc.ContentGeometrySection": "q",
+  "xbmc.InfoTagVideo.getContentGeometry": "q",
+  "xbmc.Player.getContentGeometry": "q"
+ },
+ "arguments": {
+  "xbmc.InfoTagMusic": {
+   "offscreen": [
+    "nexus",
+    0
+   ]
+  },
+  "xbmc.InfoTagVideo": {
+   "offscreen": [
+    "nexus",
+    0
+   ]
+  },
+  "xbmc.InfoTagVideo.getRating": {
+   "type": [
+    "nexus",
+    0
+   ]
+  },
+  "xbmcgui.Dialog.yesno": {
+   "defaultbutton": [
+    "nexus",
+    5
+   ]
+  },
+  "xbmcgui.Dialog.yesnocustom": {
+   "defaultbutton": [
+    "nexus",
+    6
+   ]
+  },
+  "xbmcgui.ControlSlider": {
+   "texturebackdisabled": [
+    "omega",
+    8
+   ],
+   "texturedisabled": [
+    "omega",
+    9
+   ]
+  },
+  "xbmc.InfoTagVideo.addSeason": {
+   "plot": [
+    "piers",
+    2
+   ]
+  },
+  "xbmc.InfoTagVideo.addSeasons": {
+   "seasons": [
+    "piers",
+    null
+   ]
+  },
+  "xbmc.VideoStreamDetail": {
+   "hdrdetail": [
+    "piers",
+    8
+   ]
+  }
+ }
+}

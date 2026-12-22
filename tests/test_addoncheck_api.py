@@ -227,5 +227,91 @@ class TestCalls(AddonCase):
                          ["VideoLibrary.GetMovies nope", "VideoLibrary.GetMoviez"])
 
 
+class TestKodiFloor(AddonCase):
+    """The rule for API names and arguments newer than the branch."""
+
+    def subjects(self, body: str, release: str = "omega", **more: str) -> list[str]:
+        """Subjects of the rule's rows for the code, with any more files by their module name."""
+        files = {**code(body), **{f"resources/lib/{name}.py": text for name, text in more.items()}}
+        return sorted(r["subject"] for r in self.rows(files, "api.kodi-floor", release=release))
+
+    def test_newer_names_and_arguments(self):
+        """A newer name, import or argument fails on older branches only, one row per name."""
+        body = ("from xbmc import getDevicePowerStatus\nli = xbmcgui.ListItem('a')\nli.setCount(1)\nli.setCount(2)\n"
+                "def fill(item):\n    tag = item.getVideoInfoTag()\n    tag.addSeason(1, 'One', 'Plot')\n"
+                "    tag.addSeasons(seasons=[])\n    tag.setTitle('a')\n    tag.addSeason(1, 'One')\n"
+                "    return xbmc.VideoStreamDetail(hdrdetail='x')\n")
+        self.assertEqual(self.subjects(body), [
+            "xbmc.InfoTagVideo.addSeason plot", "xbmc.InfoTagVideo.addSeasons seasons",
+            "xbmc.VideoStreamDetail hdrdetail", "xbmc.getDevicePowerStatus", "xbmcgui.ListItem.setCount"])
+        rows = self.rows(code(body), "api.kodi-floor")
+        self.assertEqual({r["severity"] for r in rows}, {"error"})
+        self.assertIn("raises AttributeError", next(r["message"] for r in rows if "setCount" in r["subject"]))
+        self.assertIn("used 2 times", next(r["message"] for r in rows if "setCount" in r["subject"]))
+        self.assertIn("raises TypeError", next(r["message"] for r in rows if "plot" in r["subject"]))
+        self.assertEqual(self.subjects(body, "piers"), [])
+
+    def test_methods_of_one_class_share_a_row(self):
+        """New methods of one class give one row at the first; functions of a module don't."""
+        body = ("tag = xbmcgui.ListItem('a').getVideoInfoTag()\ntag.setTitle('a')\ntag.setPlot('b')\ntag.setPlot('c')\n"
+                "tag.setYear(1)\nxbmc.getDevicePowerStatus()\nxbmc.getDatabaseName('video')\n")
+        rows = self.rows(code(body), "api.kodi-floor", release="matrix")
+        self.assertEqual(sorted(r["subject"] for r in rows),
+                         ["xbmc.InfoTagVideo", "xbmc.getDatabaseName", "xbmc.getDevicePowerStatus"])
+        shared = next(r for r in rows if r["subject"] == "xbmc.InfoTagVideo")
+        first = next(i for i, line in enumerate(code(body)["resources/lib/main.py"].splitlines(), 1) if "setTitle" in line)
+        self.assertEqual(shared["line"], first)
+        self.assertIn("xbmc.InfoTagVideo.setTitle and 2 more of the xbmc.InfoTagVideo methods used are new in Kodi 20 "
+                      "(Nexus), which raises AttributeError on Kodi 19 (Matrix)", shared["message"])
+        self.assertIn("used 4 times", shared["message"])
+
+    def test_class_of_the_object(self):
+        """The class comes from the object's own function; a name holding two there gives no row."""
+        body = ("li = xbmcgui.ListItem('a')\ndef video():\n    tag = li.getVideoInfoTag()\n    tag.setRating(5)\n"
+                "def game():\n    tag = li.getGameInfoTag()\n    tag.setRating(5)\n"
+                "def either(kind):\n    tag = li.getVideoInfoTag()\n    if kind:\n        tag = li.getGameInfoTag()\n"
+                "    tag.setPlayers(2)\n")
+        self.assertEqual(self.subjects(body), ["xbmc.InfoTagGame.setRating"])
+
+    def test_guarded_uses(self):
+        """A version check, hasattr or a handler for the error passes, here or in every caller."""
+        head = "li = xbmcgui.ListItem('a')\n"
+        for body in ("if KODI_VERSION >= 22:\n    li.setCount(1)\n",
+                     "if hasattr(li, 'setCount'):\n    li.setCount(1)\n",
+                     "try:\n    li.setCount(1)\nexcept AttributeError:\n    pass\n",
+                     "try:\n    li.setCount(1)\nexcept Exception:\n    pass\n",
+                     "def fill():\n    if not utils.is_piers():\n        return\n    li.setCount(1)\n",
+                     "new = int(xbmc.getInfoLabel('System.BuildVersion')[:2]) >= 22\nif new:\n    li.setCount(1)\n",
+                     "from resources.lib.build import recent\nif recent():\n    li.setCount(1)\n",
+                     "def count():\n    li.setCount(1)\nif KODI_VERSION >= 22:\n    count()\n",
+                     "x = KODI_VERSION >= 22 and xbmc.getDatabaseName('video')\n",
+                     "try:\n    from xbmc import getDatabaseName\nexcept ImportError:\n    pass\n",
+                     "tag = li.getVideoInfoTag()\ntry:\n    tag.addSeason(1, 'a', 'b')\nexcept TypeError:\n    pass\n"):
+            with self.subTest(body):
+                self.assertEqual(self.subjects(head + body, build="import xbmc\nLABEL = xbmc.getInfoLabel('System.Build"
+                                                                  "Version')\ndef recent():\n    return LABEL > '22'\n"), [])
+
+    def test_unrelated_conditions(self):
+        """Other conditions, handlers and broad handlers around more code leave the row."""
+        head = "li = xbmcgui.ListItem('a')\ndata = {}\n"
+        for body in ("if data.get('count'):\n    li.setCount(1)\n",
+                     "if hasattr(data, 'count'):\n    li.setCount(1)\n",
+                     "if data.get('version') != data.get('old_version'):\n    li.setCount(1)\n",
+                     "try:\n    li.setCount(1)\nexcept TypeError:\n    pass\n",
+                     "try:\n    li.setLabel('a')\n    li.setCount(1)\nexcept Exception:\n    pass\n",
+                     "def count():\n    li.setCount(1)\ntry:\n    count()\nexcept Exception:\n    pass\n",
+                     "def count():\n    li.setCount(1)\nif KODI_VERSION >= 22:\n    count()\ncount()\n",
+                     "if KODI_VERSION >= 22:\n    pass\nli.setCount(1)\n"):
+            with self.subTest(body):
+                self.assertEqual(self.subjects(head + body), ["xbmcgui.ListItem.setCount"])
+
+    def test_unread_annotations(self):
+        """A newer class in an annotation fails only where Python evaluates it."""
+        body = "def make(detail: xbmc.VideoStreamDetail):\n    return detail\n"
+        self.assertEqual(self.subjects(body, "matrix"), ["xbmc.VideoStreamDetail"])
+        files = {**clean_files(), "resources/lib/main.py": f"from __future__ import annotations\nimport xbmc\n{body}"}
+        self.assertEqual(self.rows(files, "api.kodi-floor", release="matrix"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
