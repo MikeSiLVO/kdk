@@ -274,10 +274,12 @@ class TestKodiFloor(AddonCase):
         self.assertEqual(self.subjects(body), ["xbmc.InfoTagGame.setRating"])
 
     def test_guarded_uses(self):
-        """A version check, hasattr or a handler for the error passes, here or in every caller."""
+        """A version check, presence test or error handler passes, here or in every caller."""
         head = "li = xbmcgui.ListItem('a')\n"
         for body in ("if KODI_VERSION >= 22:\n    li.setCount(1)\n",
                      "if hasattr(li, 'setCount'):\n    li.setCount(1)\n",
+                     "if 'setCount' in dir(li):\n    li.setCount(1)\n",
+                     "def fill():\n    if 'setCount' not in dir(li):\n        return\n    li.setCount(1)\n",
                      "try:\n    li.setCount(1)\nexcept AttributeError:\n    pass\n",
                      "try:\n    li.setCount(1)\nexcept Exception:\n    pass\n",
                      "def fill():\n    if not utils.is_piers():\n        return\n    li.setCount(1)\n",
@@ -296,6 +298,8 @@ class TestKodiFloor(AddonCase):
         head = "li = xbmcgui.ListItem('a')\ndata = {}\n"
         for body in ("if data.get('count'):\n    li.setCount(1)\n",
                      "if hasattr(data, 'count'):\n    li.setCount(1)\n",
+                     "if 'count' in dir(data):\n    li.setCount(1)\n",
+                     "if 'setCount' in data:\n    li.setCount(1)\n",
                      "if data.get('version') != data.get('old_version'):\n    li.setCount(1)\n",
                      "try:\n    li.setCount(1)\nexcept TypeError:\n    pass\n",
                      "try:\n    li.setLabel('a')\n    li.setCount(1)\nexcept Exception:\n    pass\n",

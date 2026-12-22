@@ -50,8 +50,9 @@ def _last_names(kind: str) -> frozenset[str]:
 
 @functools.lru_cache(maxsize=1)
 def _presence_test() -> re.Pattern[str]:
-    """Pattern of a hasattr or getattr that asks for a newer name."""
-    return re.compile(rf"(?:hasattr|getattr)\(.*?['\"](?:{'|'.join(sorted(_last_names('names')))})['\"]")
+    """Pattern of a hasattr, getattr or `in dir()` that asks for a newer name."""
+    name = rf"['\"](?:{'|'.join(sorted(_last_names('names')))})['\"]"
+    return re.compile(rf"(?:hasattr|getattr)\(.*?{name}|{name} (?:not )?in dir\(")
 
 
 def check(sub: Submission) -> list[dict]:
