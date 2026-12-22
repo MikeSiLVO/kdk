@@ -80,7 +80,7 @@ class FileContext(NamedTuple):
     parents: dict[ast.AST, ast.AST]
     returns: dict[ast.AST, list[ast.expr]]
     sinks: list[tuple[ast.Call, ast.expr, bool]]
-    choices: frozenset[str]
+    asking: Callable[[ast.Call], bool]
 
 
 class Trace(NamedTuple):
@@ -283,7 +283,7 @@ def _imported_sources(rel: str, imports: list[tuple[str, str, str]],
 
 
 def _context(sub: Submission, rel: str, tree: ast.Module) -> FileContext:
-    """The file's names, bindings, own calls, parents, returns, file calls; the add-on's choices."""
+    """The file's names, bindings, own calls, parents, returns, file calls and test for asking."""
     names = file_names(sub, rel)
     own_open = "open" in names.bound or any(
         (isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == "open") or
@@ -291,8 +291,9 @@ def _context(sub: Submission, rel: str, tree: ast.Module) -> FileContext:
     sinks = [(call, path, writes) for call in ast.walk(tree) if isinstance(call, ast.Call)
              for path, writes in _accesses(call, names, own_open)]
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    return FileContext(tree, names, _binding_keys(tree), _local_calls(tree, names), parents, _returns(tree), sinks,
-                       _choices(sub))
+    calls, returns = _local_calls(tree, names), _returns(tree)
+    return FileContext(tree, names, _binding_keys(tree), calls, parents, returns, sinks,
+                       _asking(_choices(sub), calls, returns))
 
 
 def _accesses(node: ast.Call, names: Names, own_open: bool) -> list[tuple[ast.expr, bool]]:
@@ -554,29 +555,38 @@ def _confirmed(call: ast.Call, context: FileContext, depth: int = 0) -> bool:
         node = parents[node]
         if isinstance(node, (*DEFS, ast.Lambda)):
             scope = node
-    asked = _asked_names(scope, context.tree, context.choices)
+    top = [s for s in context.tree.body if not isinstance(s, (*DEFS, ast.ClassDef))]
+    body = [scope] if scope is not None else top
+    asked = _asked_names([*body, *top], context.asking)
     node = call
     while node in parents and node is not scope:
-        node = parents[node]
-        if isinstance(node, (ast.If, ast.While, ast.IfExp)) and _asks(node.test, asked, context.choices):
+        child, node = node, parents[node]
+        if any(_asks(guard, asked, context.asking) for guard in _guards(child, node)):
             return True
-    body = [scope] if scope is not None else [s for s in context.tree.body if not isinstance(s, (*DEFS, ast.ClassDef))]
-    if any(isinstance(n, ast.If) and n.lineno < call.lineno and _asks(n.test, asked, context.choices) and
+    if any(isinstance(n, ast.If) and n.lineno < call.lineno and _asks(n.test, asked, context.asking) and
            any(isinstance(s, EXITS) for s in n.body) for statement in body for n in ast.walk(statement)):
         return True
     callers = [c for c, functions in context.calls.items() if scope in functions]
     return depth < 2 and bool(callers) and all(_confirmed(c, context, depth + 1) for c in callers)
 
 
-def _asked_names(scope: ast.AST | None, tree: ast.Module, choices: frozenset[str]) -> set[str]:
-    """Names and ".attr" self attributes function or module sets by an answer or picked setting."""
-    statements = [scope] if scope is not None else []
-    statements += [s for s in tree.body if not isinstance(s, (*DEFS, ast.ClassDef))]
+def _guards(child: ast.AST, parent: ast.AST) -> list[ast.expr]:
+    """Guards on whether a node runs: the test of its if or while, or earlier parts of its `and`."""
+    if isinstance(parent, (ast.If, ast.While, ast.IfExp)):
+        return [parent.test]
+    # an `or` goes on to its next part on a no or an empty setting
+    if isinstance(parent, ast.BoolOp) and isinstance(parent.op, ast.And):
+        return parent.values[:parent.values.index(cast("ast.expr", child))]
+    return []
+
+
+def _asked_names(statements: list, asking: Callable[[ast.Call], bool]) -> set[str]:
+    """Names and ".attr" self attributes the statements set by a call that asks the user."""
     asked: set[str] = set()
     for _ in range(2):
         for node in (n for s in statements for n in ast.walk(s)):
             if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and \
-                    _asks(node.value, asked, choices):
+                    _asks(node.value, asked, asking):
                 for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
                     asked |= {n.id for n in ast.walk(target) if isinstance(n, ast.Name)}
                     if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and \
@@ -585,11 +595,11 @@ def _asked_names(scope: ast.AST | None, tree: ast.Module, choices: frozenset[str
     return asked
 
 
-def _asks(expr: ast.AST, asked: set[str], choices: frozenset[str]) -> bool:
-    """True when it uses a yes/no answer or a setting the user picks, itself or by an asked name."""
+def _asks(expr: ast.AST, asked: set[str], asking: Callable[[ast.Call], bool]) -> bool:
+    """True when it uses a call that asks the user, itself or by an asked name."""
     for node in ast.walk(expr):
         if isinstance(node, ast.Call):
-            if "yesno" in last_name(node).lower() or _picked(node, choices):
+            if asking(node):
                 return True
         elif isinstance(node, ast.Name) and node.id in asked:
             return True
@@ -597,6 +607,65 @@ def _asks(expr: ast.AST, asked: set[str], choices: frozenset[str]) -> bool:
                 node.value.id in ("self", "cls") and "." + node.attr in asked:
             return True
     return False
+
+
+def _asking(choices: frozenset[str], calls: dict[ast.Call, list],
+            returns: dict[ast.AST, list[ast.expr]]) -> Callable[[ast.Call], bool]:
+    """Test for calls asking the user: yes/no dialogs, picked settings, functions that answer."""
+    answering = {function for functions in calls.values() for function in functions
+                 if _answers(function, returns.get(function, []))}
+    return lambda call: _yesno(call) or _picked(call, choices) or (
+        call in calls and answering.issuperset(calls[call]))
+
+
+def _yesno(node: ast.Call) -> bool:
+    """True for a call that shows a yes/no dialog, by its name."""
+    return "yesno" in last_name(node).lower()
+
+
+def _answers(function: ast.FunctionDef | ast.AsyncFunctionDef, values: list[ast.expr]) -> bool:
+    """True when what the function returns depends on a yes/no dialog it shows itself."""
+    asked = _asked_names([function], _yesno)
+    return any(_asks(value, asked, _yesno) for value in values) or \
+        _decides(function.body, [ast.Return(value=None)], asked)
+
+
+def _decides(block: list[ast.stmt], after: list[ast.stmt], asked: set[str]) -> bool:
+    """True when an if in the block that tests an answer decides what the function returns."""
+    for i, node in enumerate(block):
+        rest = block[i + 1:] + after
+        if isinstance(node, ast.If) and _asks(node.test, asked, _yesno) and \
+                _returned(node.body + rest) != _returned(node.orelse + rest):
+            return True
+        if any(_decides(inner, rest, asked) for inner in _blocks(node)):
+            return True
+    return False
+
+
+def _returned(block: list[ast.stmt]) -> set[bool | str | None]:
+    """Values the block may return, constants by their truth, and None if it may run to its end."""
+    found: set[bool | str | None] = set()
+    for node in block:
+        if isinstance(node, ast.Raise):
+            return found
+        if isinstance(node, ast.Return):
+            value = node.value
+            if value is None or isinstance(value, ast.Constant):
+                return found | {bool(value and value.value)}
+            return found | {ast.dump(value)}
+        inner = [_returned(statements) for statements in _blocks(node)]
+        found |= {value for values in inner for value in values if value is not None}
+        if inner and not any(None in values for values in inner):
+            return found
+    return found | {None}
+
+
+def _blocks(node: ast.stmt) -> list[list[ast.stmt]]:
+    """Blocks of statements in an if, loop, with or try; empty for the rest."""
+    if isinstance(node, (*DEFS, ast.ClassDef)):
+        return []
+    return [getattr(node, name) for name in ("body", "orelse", "finalbody") if hasattr(node, name)] + \
+        [handler.body for handler in getattr(node, "handlers", [])]
 
 
 def _picked(node: ast.Call, choices: frozenset[str]) -> bool:

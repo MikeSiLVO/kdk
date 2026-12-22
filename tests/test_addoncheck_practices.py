@@ -422,6 +422,46 @@ class TestKodiFiles(AddonCase):
         self.assertEqual(self.kodi_rows(code(body)), [("main.py", 4, "warning")])
         self.assertEqual(self.kodi_rows(code(body + "save()\n")), [("main.py", 4, "error")])
 
+    def test_and_guard(self):
+        """An answer earlier in an `and` counts; one after the call or before an `or` does not."""
+        asks = "xbmcgui.Dialog().yesno('Keymap', 'Read it?')"
+        for line, severity in ((f"ok = KM and {asks} and xbmcvfs.exists(KM)", "hint"),
+                               (f"ok = xbmcvfs.exists(KM) and {asks}", "warning"),
+                               (f"ok = {asks} or xbmcvfs.exists(KM)", "warning")):
+            with self.subTest(line):
+                self.assertEqual(self.kodi_rows(code(f"{KEYMAP}{line}\n")), [("main.py", 4, severity)])
+
+    def test_answer_from_a_function(self):
+        """A function asks for its caller only when its yes/no dialog changes what it returns."""
+        asks = "xbmcgui.Dialog().yesno('Keymap', 'Write it?')"
+        for lines, severity in (
+                ((f"return {asks}",), "warning"),
+                ((f"answer = {asks}", "return answer"), "warning"),
+                ((f"if not {asks}:", "    return", "return True"), "warning"),
+                (("try:", f"    if {asks}:", "        return True", "except RuntimeError:", "    pass"), "warning"),
+                ((asks, "return True"), "error"),
+                ((f"if {asks}:", "    xbmc.log('yes')", "return True"), "error"),
+                (("if not KM:", "    return False", f"if {asks}:", "    return True", "return True"), "error"),
+                ((f"def inner():\n        return {asks}", "return True"), "error")):
+            with self.subTest(lines):
+                body = "".join(f"    {line}\n" for line in lines)
+                files = code(f"{KEYMAP}def allowed():\n{body}if allowed():\n    xbmcvfs.delete(KM)\n")
+                self.assertEqual(self.kodi_rows(files), [("main.py", 4, severity)])
+
+    def test_remembered_answer_before_a_helper(self):
+        """A read in a helper is a hint when the answer before it may be a yes given earlier."""
+        body = ("import xbmc\nimport xbmcgui\nimport xbmcvfs\n"
+                "def allowed():\n    if xbmc.getCondVisibility('Skin.HasSetting(OtherKey)'):\n        return True\n"
+                "    if xbmc.getCondVisibility('Skin.HasSetting(OtherKeyAsked)'):\n        return False\n"
+                "    if xbmcgui.Dialog().yesno('Key', 'Read it?'):\n"
+                "        xbmc.executebuiltin('Skin.SetBool(OtherKey)')\n        return True\n    return False\n"
+                "def has_key():\n    path = 'special://profile/addon_data/plugin.video.other/api_keys.json'\n"
+                "    with xbmcvfs.File(path) as f:\n        return bool(f.read())\n"
+                "def run():\n    ok = (xbmc.getCondVisibility('System.AddonIsEnabled(plugin.video.other)') and allowed()\n"
+                "          and has_key())\n    return ok\n")
+        self.assertEqual(self.kodi_rows(code(body)), [("main.py", 14, "hint")])
+        self.assertEqual(self.kodi_rows(code(body.replace(" and allowed()", ""))), [("main.py", 14, "warning")])
+
     def test_no_guard(self):
         """A keymap written with no confirmation is an error, and a read warns."""
         self.assertEqual(self.kodi_rows(code(KEYMAP + "xbmcvfs.File(KM, 'w')\n")), [("main.py", 4, "error")])
