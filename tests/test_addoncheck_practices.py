@@ -234,6 +234,16 @@ class TestHabits(AddonCase):
                 "    return open('/media/usb/file.txt')\n")
         self.assertEqual([r["subject"] for r in self.rows(code(body), "py.absolute")], ["/media/usb/file.txt"])
 
+    def test_f_strings_starting_with_a_route(self):
+        """An f-string passes where the plain string would: own methods, re patterns, after text."""
+        body = ("import re\nimport xbmcvfs\nclass Api:\n    def show(self, server, key):\n"
+                "        a = self._get(f'/media/show/{key}', limit=5)\n        b = self._get(path=f'/media/a/{key}')\n"
+                "        c = server + f'/media/b/{key}'\n        d = re.search(f'/media/c/{key}', server)\n"
+                "        e = xbmcvfs.exists(f'/media/usb/{key}')\n        f = f'/storage/{key}'\n"
+                "        return open(f'/mnt/{key}')\n")
+        self.assertEqual(sorted(r["subject"] for r in self.rows(code(body), "py.absolute")),
+                         ["/media/usb/", "/mnt/", "/storage/"])
+
     def test_patterns_are_not_paths(self):
         """A pattern given to re passes; the text it searches or puts in does not."""
         body = ("import re\nfrom re import sub\ndef build(text):\n    a = re.search(r'/home/new/(v\\d+)/', text)\n"

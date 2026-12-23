@@ -583,12 +583,12 @@ def _string_rows(sub: Submission, rel: str, node: ast.Constant, parents: dict, n
     return rows
 
 
-def _other_text(node: ast.Constant, parents: dict, names: Names) -> bool:
+def _other_text(node: ast.expr, parents: dict, names: Names) -> bool:
     """True for text after other text, a re pattern, or text for a web call or untraced method."""
     parent = parents.get(node)
+    if isinstance(parent, ast.JoinedStr):
+        return node is not parent.values[0] or _other_text(parent, parents, names)
     if isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Add) and node is parent.right:
-        return True
-    if isinstance(parent, ast.JoinedStr) and node is not parent.values[0]:
         return True
     if isinstance(parent, ast.keyword):
         parent = parents.get(parent)
