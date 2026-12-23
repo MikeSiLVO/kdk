@@ -154,6 +154,14 @@ class TestResources(AddonCase):
                 files = with_import(f'<import addon="resource.images.icons" version="1.0.0"{optional}/>')
                 self.assertEqual(self.resource_rows({**files, self.WINDOW: window}), [])
 
+    def test_xml_kodi_reads(self):
+        """Paths in window XML and settings.xml count, those in a data file do not."""
+        text = f'<settings>\n<setting id="Icons.path" type="string">{self.ICONS}</setting>\n</settings>'
+        for rel, rows in (("resources/settings.xml", 1), (self.WINDOW, 1), ("resources/lib/template.xml", 0)):
+            with self.subTest(rel):
+                self.assertEqual(len(self.resource_rows({"resources/settings.xml": "<settings/>",
+                                                         self.WINDOW: "<window/>", rel: text})), rows)
+
     def test_left_out(self):
         """Runtime ids, comments, docstrings, test files, its own id and Kodi's add-ons pass."""
         window = ("<window><!-- resource://resource.images.a/b.png --><texture>resource://$INFO[Skin.String(x)]/b.png"

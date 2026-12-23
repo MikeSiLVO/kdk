@@ -112,8 +112,10 @@ def _resource_rows(sub: Submission, imported: set[str | None]) -> list[dict]:
 
 
 def _own_texts(sub: Submission) -> list[tuple[str, int, str]]:
-    """File, line and text of strings in own XML and Python, addon.xml and docstrings left out."""
-    texts = [(rel, line, text) for rel, line, text in sub.xml_texts() if rel != "addon.xml" and sub.own(rel)]
+    """File, line and text of strings in window XML, settings.xml and own Python, docstrings out."""
+    # other XML may be data for the running skin, which then loads the paths itself
+    texts = [(rel, line, text) for rel, line, text in sub.xml_texts()
+             if rel == "resources/settings.xml" or rel.startswith("resources/skins/")]
     for rel, tree in sub.own_code().items():
         unused = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
         texts += [(rel, node.lineno, node.value) for node in ast.walk(tree) if isinstance(node, ast.Constant)

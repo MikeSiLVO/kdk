@@ -188,12 +188,9 @@ class Submission:
 
     def own_code(self) -> dict[str, ast.Module]:
         """Syntax trees of the add-on's own Python, bundled code and development folders out."""
-        return {rel: tree for rel, tree in self.trees().items() if self.own(rel)}
-
-    def own(self, rel: str) -> bool:
-        """True for a path outside bundled code and development folders."""
-        return not self.bundled(rel) and not any(
-            part.lower() in DEV_FOLDERS or part.lower().endswith(".egg-info") for part in rel.split("/")[:-1])
+        return {rel: tree for rel, tree in self.trees().items() if not self.bundled(rel)
+                and not any(part.lower() in DEV_FOLDERS or part.lower().endswith(".egg-info")
+                            for part in rel.split("/")[:-1])}
 
     def xml_texts(self) -> list[tuple[str, int, str]]:
         """File, line and value of all element text and attributes in the XML files that parse."""
