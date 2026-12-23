@@ -7,12 +7,10 @@ import re
 from typing import cast
 from urllib.parse import parse_qsl
 
-from lxml import etree as ET
-
 from .access import argument
 from .names import Names, file_names, module_file
 from .rules import WARNING, finding
-from .submission import PARSER, Submission
+from .submission import Submission
 
 PLUGIN_POINT = "xbmc.python.pluginsource"
 VIEW_MODE = re.compile(r"container\.set(viewmode|sortmethod)\b", re.IGNORECASE)
@@ -129,7 +127,7 @@ def _action_routes(sub: Submission) -> set[str]:
                      if isinstance(n, ast.Constant) and isinstance(n.value, str)]
         handleless = _handleless_constants(sub)
         routes, listed = set(), set()
-        for text, node in [(t, None) for t in _xml_texts(sub)] + [(str(n.value), n) for n, _ in constants]:
+        for text, node in [(t, None) for _, _, t in sub.xml_texts()] + [(str(n.value), n) for n, _ in constants]:
             actions = {m.end() for m in RUN_PLUGIN.finditer(text)}
             for url in PLUGIN_URL.finditer(text):
                 if url.group(1) == sub.addon_id:
@@ -139,20 +137,6 @@ def _action_routes(sub: Submission) -> set[str]:
         listed |= {n.value for n, rel in constants if n not in handleless and not _compared(n, _parents_of(sub, rel))}
         sub.shared["action_routes"] = routes - listed
     return cast("set[str]", sub.shared["action_routes"])
-
-
-def _xml_texts(sub: Submission) -> list[str]:
-    """Element text and attribute values of every XML file in the add-on that parses."""
-    texts = []
-    for rel in sorted(sub.files):
-        if not rel.lower().endswith(".xml"):
-            continue
-        try:
-            root = ET.parse(sub.abs(rel), PARSER).getroot()
-        except (OSError, ET.XMLSyntaxError):
-            continue
-        texts += [v for n in root.iter() if isinstance(n.tag, str) for v in [n.text or "", *n.attrib.values()]]
-    return texts
 
 
 def _handleless_constants(sub: Submission) -> set[ast.Constant]:

@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import ast
+import re
+
 from . import versions
+from .api import _first_uses
 from .packaging.version import Version
 from .releases import BRANCHES, CORE, display
-from .rules import WARNING, finding
+from .rules import HINT, WARNING, finding
 from .submission import Submission
+
+RESOURCE_PATH = re.compile(r"resource://([\w-]+(?:\.[\w-]+)+)/")
+ADDON_TEST = re.compile(r"System\.(?:HasAddon|AddonIsEnabled)\(\s*([\w.-]+)\s*\)", re.IGNORECASE)
+# resource add-ons every Kodi comes with
+SHIPPED = {"resource.images.weathericons.default", "resource.language.en_gb", "resource.uisounds.kodi"}
 
 # imports the Kodi repo's checker never looks up in the branch's list
 IGNORED = {
@@ -42,7 +51,7 @@ EXTENSIONS = {
 
 
 def check(sub: Submission) -> list[dict]:
-    """Issue rows for the imports; a broken add-on gets only the Python 3 check."""
+    """Issue rows for imports, present or missing; a broken add-on gets only the Python 3 check."""
     root = sub.root
     if root is None:
         return []
@@ -79,7 +88,37 @@ def check(sub: Submission) -> list[dict]:
         if needed and needed not in imported:
             rows.append(finding("deps.extension-import", sub.xml_path, ext.sourceline, needed,
                                 f"{ext.get('point')} needs an import of {needed}"))
-    return rows + _consumer_rows(sub, root)
+    return rows + _resource_rows(sub, imported) + _consumer_rows(sub, root)
+
+
+def _resource_rows(sub: Submission, imported: set[str | None]) -> list[dict]:
+    """One row per add-on resource:// paths load from; imported, Kodi's and own id left out."""
+    texts = _own_texts(sub)
+    tested = {addon for _, _, text in texts for addon in ADDON_TEST.findall(text)}
+    places = {(rel, line, addon) for rel, line, text in texts for addon in RESOURCE_PATH.findall(text)}
+    rows = []
+    for rel, line, addon in sorted(places):
+        if addon in imported or addon in SHIPPED or addon == sub.addon_id:
+            continue
+        if addon in tested:
+            rows.append(finding("deps.undeclared-resource", sub.abs(rel), line, addon,
+                                f"addon.xml does not import {addon}; the add-on checks that it is installed, and an "
+                                f"optional=\"true\" import would also list it among the add-on's dependencies", HINT))
+        else:
+            rows.append(finding("deps.undeclared-resource", sub.abs(rel), line, addon,
+                                f"addon.xml does not import {addon}, so nothing loads from its resource:// paths "
+                                f"where it is not installed; add it to <requires>"))
+    return _first_uses(rows)
+
+
+def _own_texts(sub: Submission) -> list[tuple[str, int, str]]:
+    """File, line and text of strings in own XML and Python, addon.xml and docstrings left out."""
+    texts = [(rel, line, text) for rel, line, text in sub.xml_texts() if rel != "addon.xml" and sub.own(rel)]
+    for rel, tree in sub.own_code().items():
+        unused = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+        texts += [(rel, node.lineno, node.value) for node in ast.walk(tree) if isinstance(node, ast.Constant)
+                  and isinstance(node.value, str) and id(node) not in unused]
+    return texts
 
 
 def _core_rows(sub: Submission, node, addon: str, version: str | None) -> list[dict]:

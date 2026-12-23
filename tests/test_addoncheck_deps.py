@@ -115,6 +115,60 @@ class TestExtensions(AddonCase):
         self.assertEqual(self.rules(files, "deps.unneeded"), [])
 
 
+class TestResources(AddonCase):
+    """Add-ons that resource:// paths load from and addon.xml does not import."""
+
+    WINDOW = "resources/skins/Default/1080i/main.xml"
+    ICONS = "resource://resource.images.icons/moon/"
+
+    def resource_rows(self, files: dict) -> list[tuple]:
+        """File name, line, subject and severity of each row of the rule."""
+        return [(r["file"].rsplit("/", 1)[-1], r["line"], r["subject"], r["severity"])
+                for r in self.rows({**clean_files(), **files}, "deps.undeclared-resource")]
+
+    def test_window_and_code(self):
+        """Paths in window XML and Python share one row per add-on, at the first, with a count."""
+        window = (f'<window>\n<texture fallback="{self.ICONS}a.png">{self.ICONS}$INFO[Window.Property(Icon)].png'
+                  f'</texture>\n<texture>$INFO[ListItem.Studio,{self.ICONS},.png]</texture>\n</window>')
+        code = f"import os\nICON = '{self.ICONS}' + os.sep\nFONT = f'resource://resource.font.x/{{ICON}}'\n"
+        files = {self.WINDOW: window, "resources/lib/main.py": code}
+        self.assertEqual(self.resource_rows(files), [("main.py", 2, "resource.images.icons", "warning"),
+                                                     ("main.py", 3, "resource.font.x", "warning")])
+        messages = [r["message"] for r in self.rows({**clean_files(), **files}, "deps.undeclared-resource")]
+        self.assertIn("used 3 times", messages[0])
+        self.assertNotIn("times", messages[1])
+
+    def test_checked_first(self):
+        """An add-on tested for with HasAddon or AddonIsEnabled is a hint."""
+        for test in ("System.HasAddon(resource.images.icons)", "system.addonisenabled(resource.images.icons)"):
+            with self.subTest(test):
+                window = f"<window>\n<visible>{test}</visible>\n<texture>{self.ICONS}a.png</texture>\n</window>"
+                self.assertEqual(self.resource_rows({self.WINDOW: window}),
+                                 [("main.xml", 3, "resource.images.icons", "hint")])
+
+    def test_imported(self):
+        """An import covers the paths, an optional one too."""
+        window = f"<window><texture>{self.ICONS}a.png</texture></window>"
+        for optional in ("", ' optional="true"'):
+            with self.subTest(optional):
+                files = with_import(f'<import addon="resource.images.icons" version="1.0.0"{optional}/>')
+                self.assertEqual(self.resource_rows({**files, self.WINDOW: window}), [])
+
+    def test_left_out(self):
+        """Runtime ids, comments, docstrings, test files, its own id and Kodi's add-ons pass."""
+        window = ("<window><!-- resource://resource.images.a/b.png --><texture>resource://$INFO[Skin.String(x)]/b.png"
+                  "</texture><texture>resource://resource.images.$VAR[y]/b.png</texture>"
+                  "<texture>resource://script.test/b.png</texture></window>")
+        code = ("'''Reads resource://resource.images.b/x.png.'''\n# resource://resource.images.c/x.png\n"
+                "def icon(pack):\n    '''Icon from resource://resource.images.d/x.png.'''\n"
+                "    return ['resource://%s/x.png' % pack, f'resource://{pack}/x.png', 'resource://' + pack + '/x.png',\n"
+                "            'resource://resource.images.' + pack + '/x.png',\n"
+                "            'resource://resource.images.weathericons.default/32.png']\n")
+        files = {self.WINDOW: window, "resources/lib/main.py": code,
+                 "tests/test_icons.py": "A = 'resource://resource.images.e/x.png'\n"}
+        self.assertEqual(self.resource_rows(files), [])
+
+
 class TestConsumers(AddonCase):
     """A module nothing in the repo imports."""
 

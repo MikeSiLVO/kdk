@@ -188,9 +188,26 @@ class Submission:
 
     def own_code(self) -> dict[str, ast.Module]:
         """Syntax trees of the add-on's own Python, bundled code and development folders out."""
-        return {rel: tree for rel, tree in self.trees().items() if not self.bundled(rel)
-                and not any(part.lower() in DEV_FOLDERS or part.lower().endswith(".egg-info")
-                            for part in rel.split("/")[:-1])}
+        return {rel: tree for rel, tree in self.trees().items() if self.own(rel)}
+
+    def own(self, rel: str) -> bool:
+        """True for a path outside bundled code and development folders."""
+        return not self.bundled(rel) and not any(
+            part.lower() in DEV_FOLDERS or part.lower().endswith(".egg-info") for part in rel.split("/")[:-1])
+
+    def xml_texts(self) -> list[tuple[str, int, str]]:
+        """File, line and value of all element text and attributes in the XML files that parse."""
+        texts = []
+        for rel in sorted(self.files):
+            if not rel.lower().endswith(".xml"):
+                continue
+            try:
+                root = ET.parse(self.abs(rel), PARSER).getroot()
+            except (OSError, ET.XMLSyntaxError):
+                continue
+            texts += [(rel, n.sourceline or 0, str(value)) for n in root.iter() if isinstance(n.tag, str)
+                      for value in [n.text or "", *n.attrib.values()]]
+        return texts
 
     def abs(self, rel: str) -> str:
         """Absolute path of a path relative to the add-on folder."""

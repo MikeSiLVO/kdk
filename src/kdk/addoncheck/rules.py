@@ -58,6 +58,8 @@ RULES = {
     "deps.unavailable": (ERROR, "An import the branch's repository does not hold."),
     "deps.version-unavailable": (ERROR, "An import above every version the branch's repository holds."),
     "deps.extension-import": (ERROR, "An extension point without the import it requires."),
+    "deps.undeclared-resource": (WARNING, "A resource:// path to an add-on that addon.xml does not import; a hint "
+                                          "where the add-on checks for it."),
     "deps.unneeded-core": (HINT, "An xbmc.addon import, or xbmc.gui without any window XML."),
     "deps.simplejson": (WARNING, "A script.module.simplejson import, where the json module does the job."),
     "deps.module-no-consumer": (WARNING, "A module no add-on in the Kodi repo imports."),
