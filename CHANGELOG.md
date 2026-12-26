@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.0] - 2026-12-26
+
+### Added
+
+- `repo.import-missing` and `repo.import-too-new` (warnings, block a Kodi repo submission): a skin import the Kodi repo of the release checked does not hold, or holds only in an older version. The add-on lists come from mirrors.kodi.tv; `--index <folder>` or `repo_index` uses saved ones, and `repo_import_check: false` turns the check off. CI, `--json`, `--github`, `--quiet` and `--isolated` runs check imports only with `--index` or `repo_index`.
+- `images.double-slash` (error): an image path with a doubled slash, which a repo install cannot find once `media/` is packed.
+- Includes a call loads from a resource add-on, such as `<include file="resource://resource.skin.kit/includes/Kit.xml">Frame</include>`, are read when the add-on is installed beside the skin or in the Kodi folders set. `xml.missing-include-file` covers `resource://` where Kodi loads nothing from it.
+- A missing include file that Font.xml calls, and a Font.xml that does not parse, are reported.
+- `kdk addon validate` gains `api.kodi-floor` (error), a Kodi Python name or argument newer than the branch used without a version check; `py.other-addon-settings` (error), a changed setting of another add-on; and `deps.undeclared-resource` (warning), a `resource://` path to an add-on that addon.xml does not import.
+
+### Changed
+
+- The names Skin Shortcuts and script.skinvariables write are taken from the skin's shortcuts files. A name they will not write is an error, also in a copy that never ran in Kodi.
+- `none` as an image is `images.not-empty`, and `sortby="none"` is a warning that says why it works.
+- Every window folder under a script add-on's `resources/skins/` is checked, and names only the active skin can define are left out.
+- `py.kodi-files`: a setting counts as the user's choice only when they can see it and it is on/off or a list of options.
+
+### Fixed
+
+- Fonts and includes from the files Font.xml calls with `<include file>` are read, and no longer reported as undefined.
+- An include only the default folder's Font.xml calls is no longer reported as unused for a folder that uses that Font.xml.
+- Image paths made of `$VAR` values that never show together are no longer reported.
+- The add-on check counts abort checks and yes/no dialogs made in the add-on's own functions, and no longer reports regex patterns as absolute paths.
+
 ## [3.5.0] - 2026-12-19
 
 ### Added
