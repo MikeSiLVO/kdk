@@ -406,6 +406,7 @@ def _flow(context: FileContext, source: Source, steps: set[str]) -> Flow:
     returning: set[ast.AST] = set()
 
     def holds(expr) -> bool:
+        """True when it may hold the source's path."""
         if expr is source.node:
             return True
         if isinstance(expr, ast.Name):
@@ -422,7 +423,7 @@ def _flow(context: FileContext, source: Source, steps: set[str]) -> Flow:
                 return True
             func = expr.func
             name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
-            return name in steps and (any(holds(a) for a in expr.args) or
+            return name in steps and (any(holds(a) for a in _carried(expr, name)) or
                                       (isinstance(func, ast.Attribute) and holds(func.value)))
         if isinstance(expr, ast.BinOp):
             return holds(expr.left) or holds(expr.right)
@@ -466,6 +467,11 @@ def _flow(context: FileContext, source: Source, steps: set[str]) -> Flow:
     values = {name for scope, name in tainted if scope is tree}
     functions = {f.name for f in tree.body if isinstance(f, DEFS) and f in returning}
     return Flow(holds, values, functions)
+
+
+def _carried(call: ast.Call, name: str) -> list[ast.expr]:
+    """Arguments a path call's result may hold; a string replace drops the text it looks for."""
+    return call.args[1:2] if name == "replace" and len(call.args) > 1 else call.args
 
 
 def _spelled(node: ast.AST) -> str:

@@ -259,6 +259,14 @@ class TestHabits(AddonCase):
         self.assertEqual([(r["line"], r["subject"]) for r in self.rows(code(body), "py.special")],
                          [(3, "special://profile/addon_data/script.test"), (7, "special://temp/x")])
 
+    def test_replaced_text_is_no_path(self):
+        """Text a replace looks for reaches no file call; the text searched or put in does."""
+        body = ("import os\nfrom pathlib import Path\ndef plain(path):\n    return path.replace('{0}', '')\n"
+                "os.makedirs(plain('a'))\nopen('a'.replace('{0}', 'b', 1))\nopen('{0}'.replace('x', 'y'))\n"
+                "open('a'.replace('x', '{0}'))\nopen(Path('a').replace('{0}'))\n")
+        for rule, path in (("py.special", "special://temp/x"), ("py.kodi-files", "special://profile/keymaps/a.xml")):
+            self.assertEqual([r["line"] for r in self.rows(code(body.format(path)), rule)], [7, 8, 9])
+
     def test_special_path_under_several_imported_names(self):
         """A row for a path several imported names hold always gives the first by alphabet."""
         names = ["THUMBS", "CACHE", "MOVIES", "ART", "LOGS", "SHOWS"]
