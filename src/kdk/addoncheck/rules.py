@@ -136,8 +136,8 @@ RULES = {
                                     "is a hint."),
     "py.stdlib-floor": (WARNING, "A standard library name newer than Python 3.8, unguarded; on Kodi 22 "
                                  "(Piers) and Kodi 23 (Q), 3.9 names pass, 3.10 to 3.13 hint, newer ones are errors."),
-    "py.translatepath": (ERROR, "xbmc.translatePath, gone from Kodi 20 (Nexus); a warning on Kodi 19 "
-                                "(Matrix), where it is deprecated."),
+    "py.translatepath": (ERROR, "xbmc.translatePath, removed in Kodi 20 (Nexus) and newer; a warning on "
+                                "Kodi 19 (Matrix), where it is deprecated."),
     "py.removed-api": (ERROR, "A Kodi Python name or argument removed, which raises at run time."),
     "py.deprecated-logged": (WARNING, "A Kodi Python name that logs a deprecation warning on every call."),
     "py.deprecated-doc": (HINT, "A Kodi Python name deprecated in Kodi's documentation."),
