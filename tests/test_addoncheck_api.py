@@ -33,8 +33,71 @@ class TestTranslatePath(AddonCase):
                 "try:\n    w = xbmcvfs.translatePath\nexcept (ValueError, BaseException):\n    w = xbmc.translatePath\n")
         self.assertEqual(self.rules(code(body), "py.translatepath"), [])
 
+    def _uses(self, *blocks):
+        """Lines reported in each block, counted from its own first line."""
+        found = []
+        for block in blocks:
+            rows = self.rows(code("import sys\n" + block), "py.translatepath")
+            found.append(sorted(r["line"] - HEADER.count("\n") - 1 for r in rows))
+        return found
+
+    def test_new_call_returns_first(self):
+        """The old call after a try or version test that returns the new one is left alone."""
+        new_first = "def f(p):\n    try:\n        return xbmcvfs.translatePath(p)\n    except AttributeError:\n        pass\n"
+        self.assertEqual(self._uses(
+            new_first + "    try:\n        return xbmc.translatePath(p)\n    except AttributeError:\n        pass\n",
+            new_first + "    return xbmc.translatePath(p)\n",
+            "def f(p):\n    if hasattr(xbmcvfs, 'translatePath'):\n        return xbmcvfs.translatePath(p)\n"
+            "    return xbmc.translatePath(p)\n",
+            "def f(p):\n    if KODI_VERSION_MAJOR > 18:\n        path = xbmcvfs.translatePath(p)\n        return path\n"
+            "    return xbmc.translatePath(p)\n"), [[], [], [], []])
+
+    def test_new_call_in_the_handler(self):
+        """The old call in a try is left alone when its AttributeError leads to the new one."""
+        self.assertEqual(self._uses(
+            "def f(p):\n    try:\n        return xbmc.translatePath(p)\n    except AttributeError:\n"
+            "        return xbmcvfs.translatePath(p)\n",
+            "try:\n    p = xbmc.translatePath('a')\nexcept Exception as err:\n    p = xbmcvfs.translatePath('a')\n",
+            "try:\n    p = xbmc.translatePath('a')\nexcept ValueError:\n    p = xbmcvfs.translatePath('a')\n",
+            "try:\n    def f(p):\n        return xbmc.translatePath(p)\nexcept AttributeError:\n"
+            "    f = xbmcvfs.translatePath\n"), [[], [], [2], [3]])
+
+    def test_new_call_on_the_other_side(self):
+        """The other side from the new call is left alone only under a hasattr or version test."""
+        sides = "if {}:\n    p = xbmcvfs.translatePath('a')\nelse:\n    p = xbmc.translatePath('a')\n"
+        tests = ("hasattr(xbmcvfs, 'translatePath')", "KODI_VERSION_MAJOR > 18", "sys.version_info[0] > 2", "PY3", "p")
+        self.assertEqual(self._uses(*(sides.format(test) for test in tests)), [[], [], [], [], [4]])
+        self.assertEqual(self._uses(
+            "f = xbmcvfs.translatePath if six.PY3 else xbmc.translatePath\n",
+            "if sys.version_info[0] >= 3:\n    p = xbmc.translatePath('a')\nelse:\n"
+            "    p = xbmc.translatePath('a').decode('utf-8')\n"), [[], [2, 4]])
+
+    def test_new_name_imported_or_set(self):
+        """A failed import of the new name, or either name set to the other, is a fallback."""
+        self.assertEqual(self._uses(
+            "def f(p):\n    try:\n        from xbmcvfs import translatePath\n    except ImportError:\n"
+            "        return xbmc.translatePath(p)\n    return translatePath(p)\n",
+            "try:\n    xbmc.translatePath = xbmcvfs.translatePath\nexcept AttributeError:\n    pass\n"
+            "p = xbmc.translatePath('a')\n",
+            "if sys.version_info[0] < 3:\n    xbmcvfs.translatePath = xbmc.translatePath\n"), [[], [], []])
+
+    def test_name_bound_to_a_fallback(self):
+        """Calls through a name follow what it was bound to."""
+        self.assertEqual(self._uses(
+            "try:\n    tp = xbmc.translatePath\nexcept AttributeError:\n    tp = xbmcvfs.translatePath\np = tp('a')\n",
+            "tp = xbmc.translatePath\np = tp('a')\n"), [[], [1, 2]])
+
+    def test_new_call_that_does_not_replace_it(self):
+        """A swallowed error, an assigned new call or another function's return clears nothing."""
+        self.assertEqual(self._uses(
+            "def f(p):\n    try:\n        return xbmc.translatePath(p)\n    except AttributeError:\n        pass\n",
+            "def f(p):\n    try:\n        a = xbmcvfs.translatePath(p)\n    except AttributeError:\n        pass\n"
+            "    return xbmc.translatePath(p)\n",
+            "def g(p):\n    return xbmcvfs.translatePath(p)\ndef f(p):\n    return xbmc.translatePath(p)\n"),
+            [[3], [6], [4]])
+
     def test_catch_all_over_other_code(self):
-        """A catch-all handler counts only over a translatePath lookup; ImportError never does."""
+        """A catch-all counts only over a translatePath lookup, ImportError only over its import."""
         body = ("try:\n    json.loads('x')\nexcept:\n    a = xbmc.translatePath('special://home')\n"
                 "try:\n    b = xbmcvfs.translatePath\nexcept ImportError:\n    b = xbmc.translatePath\n")
         self.assertEqual(sorted(r["line"] for r in self.rows(code(body), "py.translatepath")), [9, 13])

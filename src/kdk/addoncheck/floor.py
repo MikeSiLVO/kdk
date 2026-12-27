@@ -10,7 +10,8 @@ import re
 from typing import NamedTuple, cast
 
 from .access import _binding_keys, last_name
-from .api import BROAD, _caught, _keywords
+from .api import _keywords
+from .fallbacks import BROAD, KODI_TEST, _caught
 from .names import RETURNS, Names, _key, file_names
 from .origins import finder, own_nodes
 from .plugin import CALLER_DEPTH, _calls_by_name, _parents_of
@@ -18,9 +19,6 @@ from .releases import display, higher
 from .rules import finding
 from .submission import Submission
 
-# a condition on Kodi's version, by name or number, or TYPE_CHECKING, false when Kodi runs it
-KODI_TEST = re.compile(r"(?:kodi|xbmc|build)\w*(?:ver|major|\d\d)|matrix|nexus|omega|piers|TYPE_CHECKING|"
-                       r"(?:version|\bver\b|major|kodi)[^,]{0,12}?\b(?:1[89]|2[0-3])\b", re.IGNORECASE)
 # the class each info tag getter returns, whatever object it is called on
 TAGS = {name.rsplit(".", 1)[1]: kind for name, kind in RETURNS.items()}
 CONVERSIONS = {"int", "float", "bool", "str", "tuple"}

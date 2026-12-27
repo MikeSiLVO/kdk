@@ -13,6 +13,7 @@ from lxml import etree as ET
 
 from ..libs.addon.addon import Addon
 from .access import last_name
+from .fallbacks import replaced_fallback, translatepath_fallback
 from .names import Names, file_names
 from .origins import finder
 from .releases import display, lower
@@ -84,7 +85,6 @@ DOCUMENTED_SETTERS = {f"xbmcaddon.Addon.setSetting{kind}": f"Addon().getSettings
                       for kind in SETTING_KINDS}
 ADDON_SETTERS = {"setSetting", *(f"setSetting{kind}" for kind in SETTING_KINDS)}
 SETTINGS_SETTERS = {f"set{kind}{many}" for kind in SETTING_KINDS for many in ("", "List")}
-BROAD = {"Exception", "BaseException"}
 
 
 @functools.lru_cache(maxsize=1)
@@ -153,7 +153,7 @@ def check(sub: Submission) -> list[dict]:
         annotations = _annotation_strings(tree)
         for node in ast.walk(tree):
             if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load):
-                rows += _name_rows(sub, rel, node, names.qualify(node), parents, reported)
+                rows += _name_rows(sub, rel, node, names, parents, reported)
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 if id(node) not in annotations:
                     rows += _prefix_row(sub, rel, node.lineno, node.value)
@@ -231,13 +231,14 @@ def _first_uses(rows: list[dict]) -> list[dict]:
     return out
 
 
-def _name_rows(sub: Submission, rel: str, node, name: str | None, parents: dict, reported: set) -> list[dict]:
+def _name_rows(sub: Submission, rel: str, node, names: Names, parents: dict, reported: set) -> list[dict]:
     """Rows for a name new to its line, marked seen: translatePath, removed, deprecated names."""
+    name = names.qualify(node)
     if not name or (node.lineno, name) in reported:
         return []
     reported.add((node.lineno, name))
     path, line = sub.abs(rel), node.lineno
-    if name == "xbmc.translatePath" and not _translatepath_fallback(node, parents):
+    if name == "xbmc.translatePath" and not translatepath_fallback(node, parents, names):
         severity = WARNING if sub.release == "matrix" else None
         return [finding("py.translatepath", path, line, name,
                         "xbmc.translatePath is removed in Kodi 20 (Nexus) and newer, where it raises "
@@ -257,7 +258,7 @@ def _deprecated_rows(sub: Submission, rel: str, node, name: str, parents: dict) 
     path, line = sub.abs(rel), node.lineno
     logged = LOGGED.get(name) or (LOGGED_PIERS.get(name) if sub.release not in lower("piers") else None)
     replacement = logged or DOCUMENTED.get(name)
-    if replacement and _replaced_fallback(node, parents, replacement):
+    if replacement and replaced_fallback(node, parents, replacement):
         return []
     if name == "xbmcgui.ListItem.setInfo":
         if _setinfo_quiet(node, parents):
@@ -298,51 +299,6 @@ def _setinfo_quiet(node, parents: dict) -> bool:
         return False
     quiet = SETINFO_QUIET.get(kind.value.lower())
     return quiet is not None and set(keys) <= quiet
-
-
-def _translatepath_fallback(node, parents: dict) -> bool:
-    """True when xbmc.translatePath backs up xbmcvfs.translatePath or sits in a lookup handler."""
-    child, parent = node, parents.get(node)
-    while parent is not None:
-        if isinstance(parent, ast.BoolOp) and isinstance(parent.op, ast.Or):
-            before = parent.values[:parent.values.index(child)] if child in parent.values else []
-            if any("translatePath" in ast.dump(value) for value in before):
-                return True
-        if isinstance(parent, ast.IfExp) and child is not parent.test and "translatePath" in ast.dump(parent.test):
-            return True
-        if isinstance(parent, ast.ExceptHandler) and _catches_lookup(parent, parents.get(parent)):
-            return True
-        child, parent = parent, parents.get(parent)
-    return False
-
-
-def _catches_lookup(handler: ast.ExceptHandler, block) -> bool:
-    """True when it catches AttributeError, or all errors over a try that looks up translatePath."""
-    caught = _caught(handler)
-    if "AttributeError" in caught:
-        return True
-    return bool(caught & BROAD) and any("translatePath" in ast.dump(statement) for statement in getattr(block, "body", ()))
-
-
-def _caught(handler: ast.ExceptHandler) -> set[str]:
-    """Exception names an except clause catches; BaseException for a bare one."""
-    if handler.type is None:
-        return {"BaseException"}
-    return {n.id if isinstance(n, ast.Name) else n.attr
-            for n in ast.walk(handler.type) if isinstance(n, (ast.Name, ast.Attribute))}
-
-
-def _replaced_fallback(node, parents: dict, replacement: str) -> bool:
-    """True when inside an AttributeError or catch-all handler whose try uses the newer call."""
-    marks = set(re.findall(r"\b[a-z]\w*(?=\()", replacement)) | ({"InfoTag"} if "InfoTag" in replacement else set())
-    parent = parents.get(node)
-    while parent is not None:
-        if isinstance(parent, ast.ExceptHandler) and _caught(parent) & ({"AttributeError"} | BROAD):
-            body = getattr(parents.get(parent), "body", ())
-            if any(mark in ast.dump(statement) for statement in body for mark in marks):
-                return True
-        parent = parents.get(parent)
-    return False
 
 
 def _keywords(node: ast.Call) -> set[str]:
