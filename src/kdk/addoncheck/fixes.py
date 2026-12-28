@@ -29,7 +29,7 @@ FIXES = {
                             "Kodi ignores it, and the Kodi repo doesn't accept it."),
     "addon.lang-en-gb": ("Add the English text with `lang=\"en_GB\"`",
                          "Kodi shows it to users whose language has no text of its own."),
-    "addon.lang-format": ("Write `lang` as a language and country code", "An example is `de_DE`."),
+    "addon.lang-format": ("Write `lang` as a language and country code", ""),
     "addon.language-code": ("Leave the country out of the `<language>` codes",
                             "When Kodi filters out foreign-language add-ons, `en_GB` reaches one country and `en` "
                             "reaches every English user."),
@@ -121,9 +121,7 @@ FIXES = {
     "lang.orphan-id": ("Remove strings the English strings.po doesn't have",
                        "The English file decides which strings the add-on has."),
     "lang.outdated": ("Update the translations to the new English text", "Kodi shows the English text until then."),
-    "lang.placeholders": ("Correct the placeholders in the translation",
-                          "They have to fit the add-on's formatting call, or it fails or drops a value in that "
-                          "language."),
+    "lang.placeholders": ("Correct the placeholders in the translation", ""),
     "lang.markup": ("Match the English text's tags and line breaks",
                     "Other ones change how the label looks in that language."),
     "lang.en-gb-msgstr": ("Put the English text in `msgid` and empty `msgstr`",
@@ -147,8 +145,7 @@ FIXES = {
     "license.spdx": ("Write the license as an SPDX id",
                      "Pick yours from the [SPDX list](https://spdx.org/licenses/), and join several with `AND` or "
                      "`OR`."),
-    "license.spdx-deprecated": ("Use the current SPDX id of the license",
-                                "This one is deprecated; ids of the GNU licenses end in `-only` or `-or-later`."),
+    "license.spdx-deprecated": ("Use the current SPDX id of the license", ""),
     "license.mismatch": ("Match `<license>` to the license files",
                          "It has to name every license whose text the add-on holds."),
     "license.placeholder": ("Fill in the GNU license notice",
@@ -165,26 +162,22 @@ FIXES = {
     "art.size": ("Resize these images",
                  "Icons are 256x256 or 512x512, screenshots 1280x720 or 1920x1080, fanart these or 3840x2160, banners "
                  "1000x185, clearlogos 400x155 or 800x310."),
-    "art.file-size": ("Make the image files smaller", "The limit is 1000 KB for fanart and 750 KB for a screenshot."),
+    "art.file-size": ("Make the image files smaller", ""),
     "art.no-icon": ("Add an icon", "List it in `<assets>`."),
     "art.no-fanart": ("Add fanart", "List it in `<assets>`."),
     "art.screenshot-unlisted": ("List the screenshots in `<assets>`, or remove them",
                                 "Kodi shows only the ones addon.xml lists."),
     "py.syntax": ("Make these files load on every Python this Kodi uses",
                   "Python can't load a file that isn't UTF-8 or that has syntax it doesn't know."),
-    "py.entrypoint-complex": ("Keep the entry point short",
-                              "The Kodi repo's checker warns from 15 logical lines, so move the code into "
-                              "`resources/lib`."),
+    "py.entrypoint-complex": ("Keep the entry point short", "Move the code into `resources/lib`."),
     "py.annotations-floor": ("Write types in a form older Pythons can run",
                              "Annotations can use `from __future__ import annotations`, and `isinstance` a tuple of "
                              "types."),
-    "py.stdlib-floor": ("Guard newer Python features, or use older ones",
-                        "This Kodi can run on a Python that doesn't have them."),
+    "py.stdlib-floor": ("Guard newer Python features, or use older ones", ""),
     "py.translatepath": ("Use `xbmcvfs.translatePath`",
                          "Kodi 20 (Nexus) and newer no longer have `xbmc.translatePath`."),
-    "py.removed-api": ("Replace what Kodi's Python API no longer has",
-                       "The code raises an error when it gets there."),
-    "py.deprecated-logged": ("Replace calls Kodi logs as deprecated", "Each call writes a warning to the user's log."),
+    "py.removed-api": ("Replace what Kodi's Python API no longer has", ""),
+    "py.deprecated-logged": ("Replace calls Kodi logs as deprecated", ""),
     "py.deprecated-doc": ("Check calls Kodi's docs list as deprecated",
                           "Most have a replacement, but keep the `setSetting` ones, as theirs leaves an open settings "
                           "dialog on the old value."),
@@ -225,8 +218,7 @@ FIXES = {
                         "Python's own file calls can't open a `special://` path, but those in `xbmcvfs` can."),
     "py.eval": ("Replace `eval` and `exec`",
                 "They run any text as Python; use `json.loads`, `ast.literal_eval` or a dict of functions."),
-    "py.platform-module": ("Guard the import, or limit `<platform>`",
-                           "Some systems the add-on allows don't have the module, so the import fails there."),
+    "py.platform-module": ("Guard the import, or limit `<platform>`", ""),
     "api.inputstreamaddon": ("Use the `inputstream` property",
                              "`inputstreamaddon` still works, but logs a deprecation on every play."),
     "api.notification-builtin": ("Use `xbmcgui.Dialog().notification()`",
@@ -239,17 +231,49 @@ FIXES = {
     "api.builtin-prefix": ("Drop the `XBMC.` prefix from the builtin", "Kodi knows no builtin with it, so nothing runs."),
     "api.install-addon": ("Install only add-ons from the official Kodi repo",
                           "The Kodi repo accepts `InstallAddon` for nothing else."),
-    "api.log-info": ("Log at `LOGDEBUG`",
-                     "`LOGINFO` writes to every user's log, `LOGDEBUG` only with debug logging on."),
+    "api.log-info": ("Log at `LOGDEBUG`", "It writes to the log only with debug logging on."),
     "plugin.view-mode": ("Remove calls that set the view or the sort order",
                          "Kodi already remembers what the user picks for each list."),
     "plugin.player-play": ("Hand playback to Kodi with `setResolvedUrl`",
                            "`xbmc.Player().play()` fits only a context menu action or another add-on's path."),
-    "plugin.listitem-offscreen": ("Build list items with `offscreen=True`", "Lists load faster."),
+    "plugin.listitem-offscreen": ("Build list items with `offscreen=True`",
+                                  "Lists load faster; the line given is the first call without it."),
     "plugin.reuse-invoker-off": ("Set `reuselanguageinvoker` to `true`",
                                  "Only that exact text lets Kodi reuse the last Python interpreter instead of starting "
                                  "a new one for every call."),
     "kdk.check-failed": ("Report the crash to kdk",
                          "The add-on isn't at fault; [open an issue](https://github.com/MikeSiLVO/kdk/issues) naming "
                          "it."),
+}
+
+PLACES = "places"
+SUBJECT = "subject"
+FACT = "fact"
+MESSAGE = "message"
+
+# what a finding adds to its fix and why; a fact is the message up to its first semicolon
+SHOWS = {
+    **dict.fromkeys((
+        "addon.missing", "addon.changelog-file", "addon.news-missing", "addon.news-multiple", "addon.no-metadata",
+        "addon.service-start", "api.inputstreamaddon", "api.install-addon", "api.notification-builtin", "art.no-fanart",
+        "art.no-icon", "art.screenshot-unlisted", "art.undeclared", "art.unreadable", "deps.module-no-consumer",
+        "deps.simplejson", "files.binary", "files.dev", "files.dev-docs", "files.empty-init", "files.executable",
+        "files.git", "files.nested-addon", "files.non-ascii-name", "files.tests-config", "files.unreached",
+        "files.whitelist", "lang.base-folder", "lang.code-invalid", "lang.code-unknown", "lang.folder-case",
+        "lang.layout", "lang.no-en-gb", "lang.no-po", "lang.po-bom", "lang.po-crlf", "lang.po-encoding",
+        "lang.po-header", "lang.strings-xml", "license.file-missing", "license.placeholder", "license.tag-missing",
+        "plugin.listitem-offscreen", "plugin.player-play", "plugin.reuse-invoker-off", "py.abort-ignored",
+        "py.addon-own-id", "py.geo-spoof", "py.strptime", "py.sys-path", "py.translatepath", "py.vendored-module",
+        "py.waitforabort-zero"), PLACES),
+    **dict.fromkeys((
+        "addon.empty-element", "addon.entrypoint-missing", "addon.lang-en-gb", "addon.language-code",
+        "addon.name-kodi", "api.builtin-prefix", "art.empty-tag", "deps.no-version", "deps.unavailable",
+        "deps.undeclared-resource", "deps.unneeded-core", "lang.en-gb-msgstr", "lang.metadata-mismatch",
+        "lang.orphan-id", "lang.outdated", "plugin.view-mode", "py.absolute-path", "py.analytics", "py.plaintext-key",
+        "py.requests-timeout", "py.result-discarded", "strings.core-lookup", "strings.hardcoded-ui",
+        "strings.missing-id", "strings.range", "strings.unused"), SUBJECT),
+    **dict.fromkeys((
+        "addon.forum-url", "addon.id-folder", "addon.version-format", "api.log-info", "art.size", "art.transparency",
+        "deps.not-advised", "deps.python-below-3", "files.lowercase", "files.text-format", "py.entrypoint-complex",
+        "py.eval", "py.other-addon-settings", "py.print", "py.sleep-loop", "py.special-path"), FACT),
 }
