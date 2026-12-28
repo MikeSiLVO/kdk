@@ -133,6 +133,14 @@ class TestSchema(AddonCase):
         self.assertEqual([r["subject"] for r in rows], ["summary@lang"])
         self.assertIn("en_GB", rows[0]["message"])
 
+    def test_lang_in_another_form(self):
+        """A refused lang gives the code to write, or an example when its letters give none."""
+        for lang, write in (("en_gb", "en_GB"), ("pt-br", "pt_BR"), ("sr_rs@latin", "sr_RS@latin"),
+                            ("English", "a language and country code such as de_DE")):
+            files = clean_files(metadata=METADATA.replace('<summary lang="en_GB">', f'<summary lang="{lang}">'))
+            self.assertEqual([(r["subject"], r["message"]) for r in self.rows(files, "addon.schema")],
+                             [("summary@lang", f'<summary> has lang="{lang}"; write {write}')])
+
     def test_news_with_lang(self):
         """The schema refuses lang on <news>."""
         files = clean_files(metadata=METADATA.replace("<news>", '<news lang="en_GB">'))

@@ -224,7 +224,7 @@ def _errors(sub: Submission, schema: XMLSchema, element, point: str) -> list[dic
 
 
 def _explain(message: str) -> tuple[str, str]:
-    """A schema error in plain words, with the element, or element@attribute, it is about."""
+    """A schema error in plain words, with its element, element@attribute or platform@name."""
     found = re.match(r"Element '([^']+)'(?:, attribute '([^']+)')?", message)
     tag, attr = (found.group(1), found.group(2)) if found else ("", None)
     subject = f"{tag}@{attr}" if attr else tag
@@ -235,19 +235,38 @@ def _explain(message: str) -> tuple[str, str]:
         return "<news> has a lang attribute, which the Kodi repo's schema refuses", subject
     if tag == "thumb" and "not expected" in message:
         return "<thumb> is not in the schema's list for <assets>; Kodi reads it, the Kodi repo's checker refuses it", tag
+    if attr == "lang" and "is not accepted by the pattern" in message:
+        return _lang_fault(tag, _refused(message)), subject
     if tag == "platform":
-        value = re.search(r"'([^']*)' is not a valid value|The value '([^']*)'", message)
-        name = next((g for g in value.groups() if g is not None), "") if value else ""
-        for item in name.split():
-            if item in KODI_PLATFORMS:
-                return (f"<platform> lists {item}, which Kodi knows but the Kodi repo's schema does not",
-                        f"platform@{item}")
-        return f"<platform> lists {name!r}, which is not a platform Kodi knows", subject
+        return _platform_fault(_refused(message), subject)
     if "Element content is not allowed" in message:
         return f"<{tag}> holds an element inside it; it takes plain text only", tag
     if "This element is not expected" in message:
         return f"<{tag}> is not an element the Kodi repo's schema allows here", tag
     return _plain_schema_error(message), subject
+
+
+def _refused(message: str) -> str:
+    """The value a schema error refuses, empty when it names none."""
+    value = re.search(r"'([^']*)' is not a valid value|The value '([^']*)'", message)
+    return next((g for g in value.groups() if g is not None), "") if value else ""
+
+
+def _lang_fault(tag: str, lang: str) -> str:
+    """A refused language code in plain words, with the right form where its letters give one."""
+    code = re.fullmatch(r"([A-Za-z]{2,3})[_-]([A-Za-z]{2})(@\S+)?", lang)
+    write = f"{code[1].lower()}_{code[2].upper()}{code[3] or ''}" if code else \
+        "a language and country code such as de_DE"
+    return f"<{tag}> has lang=\"{lang}\"; write {write}"
+
+
+def _platform_fault(platforms: str, subject: str) -> tuple[str, str]:
+    """Refused <platform> in plain words: the first name Kodi knows, or all when it knows none."""
+    for platform in platforms.split():
+        if platform in KODI_PLATFORMS:
+            return (f"<platform> lists {platform}, which Kodi knows but the Kodi repo's schema does not",
+                    f"platform@{platform}")
+    return f"<platform> lists {platforms!r}, which is not a platform Kodi knows", subject
 
 
 def _extension_rows(sub: Submission, root) -> list[dict]:
