@@ -171,6 +171,8 @@ RULES = {
     "api.notification-builtin": (HINT, "A Notification builtin where Dialog().notification() does the job."),
     "api.jsonrpc-schema": (ERROR, "A literal JSON-RPC call to a method or property the branch does not have."),
     "api.kodi-floor": (ERROR, "A Kodi Python name or argument newer than the branch, used without a version check."),
+    "api.unknown-name": (ERROR, "A Kodi Python name no version since Kodi 19 (Matrix) has, used without a version "
+                                "check."),
     "api.builtin-prefix": (ERROR, "A builtin written with an XBMC. prefix, which Kodi 19 (Matrix) and later do not "
                                   "run."),
     "api.install-addon": (WARNING, "An InstallAddon builtin, which installs another add-on."),

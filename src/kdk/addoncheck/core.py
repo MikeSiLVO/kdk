@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 
 from . import (api, artwork, dependencies, files, floor, languages, licenses, manifest, plugin, practices, strings,
-               syntax, translations)
+               syntax, translations, unknown)
 from .index import Index
 from .releases import TARGETS
 from .rules import ERROR, PREFIXES, finding
@@ -17,7 +17,7 @@ from .submission import Submission
 logger = logging.getLogger("kdk.addoncheck")
 
 CHECKS = (manifest, dependencies, files, languages, translations, strings, licenses, artwork, syntax, practices, api,
-          floor, plugin)
+          floor, unknown, plugin)
 
 # a broken add-on still gets its version, id and Python 3 import checked
 BROKEN_CHECKS = (manifest, dependencies)

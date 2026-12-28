@@ -1,4 +1,4 @@
-"""Write the add-on checker's pythonapi.json: Kodi Python names and arguments by first branch."""
+"""Write pythonapi.json: all Kodi Python names, and newer names and arguments by first branch."""
 
 from __future__ import annotations
 
@@ -11,7 +11,14 @@ from settings import OUT, REFS, show
 
 OUT = OUT.with_name("pythonapi.json")
 BINDINGS = "xbmc/interfaces/swig"
+MODULES = ("xbmc", "xbmcaddon", "xbmcdrm", "xbmcgui", "xbmcplugin", "xbmcvfs")
 HEADERS = re.compile(r'%include\s+"(interfaces/legacy/\w+\.h)"')
+NUMBER_HEADERS = re.compile(r'%include\s+"(input/[\w/]+\.h)"')
+RENAME = re.compile(r'%rename\s*\("(\w+)"\)\s*XBMCAddon::([\w:]+)::(\w+);')
+CONSTANT = re.compile(r"SWIG_CONSTANT\w*\(\s*[^,()]+,\s*(\w+)")
+NUMBER = re.compile(r"(?:#define\s+|\bconst\s+int\s+)(\w+)\s*=?\s*\S")
+DERIVED = re.compile(r"\bclass\s+(?:\w+\s+)*?(\w+)\s*(?:final\s*)?:(?!:)([^{;]+)\{")
+BASE = re.compile(r"public\s+(?:\w+::)*(\w+)")
 # type helpers the bindings include, with no Python name of their own
 HELPERS = {"swighelper.h", "AddonString.h", "Dictionary.h", "Exception.h"}
 CLASS = re.compile(r"(class|struct)\s+(?:\w+\s+)*?(\w+)\s*(?:final\s*)?(?::(?!:).*)?$", re.DOTALL)
@@ -117,11 +124,38 @@ def declare(head: str, owner: str, api: dict[str, list[str]]) -> None:
 def python_api(clone: str, ref: str) -> dict[str, list[str]]:
     """Parameters of every function, class and method in the ref's Kodi modules, by dotted name."""
     api: dict[str, list[str]] = {}
-    for module in ("xbmc", "xbmcaddon", "xbmcdrm", "xbmcgui", "xbmcplugin", "xbmcvfs"):
+    for module in MODULES:
         for header in HEADERS.findall(show(clone, ref, f"{BINDINGS}/AddonModule{module.capitalize()}.i")):
             if header.rsplit("/", 1)[-1] not in HELPERS:
                 declarations(visible(show(clone, ref, f"xbmc/{header}")), module, True, api)
     return api
+
+
+def members(clone: str, ref: str, api: dict[str, list[str]]) -> dict[str, set[str]]:
+    """Names in each Kodi module and class of the ref: the API's own, constants and inherited."""
+    found: dict[str, set[str]] = {}
+    bases: dict[str, list[str]] = {}
+    for name in api:
+        owner, _, last = name.rpartition(".")
+        found.setdefault(owner, set()).add(last)
+    for module in MODULES:
+        bindings = show(clone, ref, f"{BINDINGS}/AddonModule{module.capitalize()}.i")
+        for header in HEADERS.findall(bindings):
+            if header.rsplit("/", 1)[-1] not in HELPERS:
+                text = visible(show(clone, ref, f"xbmc/{header}"))
+                found[module].update(CONSTANT.findall(text))
+                bases.update({f"{module}.{name}": [f"{module}.{base}" for base in BASE.findall(given)]
+                              for name, given in DERIVED.findall(text)})
+        for header in NUMBER_HEADERS.findall(bindings):
+            found[module].update(NUMBER.findall(show(clone, ref, f"xbmc/{header}")))
+        for new, owner, old in RENAME.findall(bindings):
+            found[owner.replace("::", ".")] ^= {new, old}
+    return {owner: inherited(owner, bases, found) for owner in found.keys() | bases.keys()}
+
+
+def inherited(owner: str, bases: dict[str, list[str]], found: dict[str, set[str]]) -> set[str]:
+    """Names of a module or class with those of every class it inherits from."""
+    return found.get(owner, set()).union(*(inherited(base, bases, found) for base in bases.get(owner, [])))
 
 
 def newer(older: dict[str, list[str]], api: dict[str, list[str]]) -> tuple[list[str], dict[str, dict]]:
@@ -146,6 +180,7 @@ def main() -> int:
     clone = sys.argv[1]
     data: dict[str, dict] = {"source": {}, "names": {}, "arguments": {}}
     older: dict[str, list[str]] = {}
+    known: dict[str, set[str]] = {}
     for branch, ref in REFS.items():
         sha = subprocess.run(["git", "-C", clone, "rev-parse", "--short=10", ref], capture_output=True, text=True,
                              check=True).stdout.strip()
@@ -156,8 +191,11 @@ def main() -> int:
         data["names"].update(dict.fromkeys(names, branch))
         for name, added in sorted(arguments.items()):
             data["arguments"].setdefault(name, {}).update({arg: [branch, place] for arg, place in added.items()})
+        for owner, held in members(clone, ref, api).items():
+            known.setdefault(owner, set()).update(held)
         print(f"{branch}: {len(api)} names, {len(names)} new, {len(arguments)} with new arguments")
         older = api
+    data["known"] = {owner: sorted(held) for owner, held in sorted(known.items()) if held}
     OUT.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     return 0
 

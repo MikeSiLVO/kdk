@@ -219,6 +219,9 @@ FIXES = {
     "api.jsonrpc-schema": ("Use JSON-RPC methods and properties this Kodi has",
                            "`JSONRPC.Introspect` lists what there is."),
     "api.kodi-floor": ("Guard newer Kodi calls with a version check", ""),
+    "api.unknown-name": ("Use names Kodi's Python API has",
+                         "The [Kodi development docs](https://xbmc.github.io/docs.kodi.tv/master/kodi-dev-kit/"
+                         "group__python.html) list them."),
     "api.builtin-prefix": ("Drop the `XBMC.` prefix from the builtin", "Kodi knows no builtin with it, so nothing runs."),
     "api.install-addon": ("Install only add-ons from the official Kodi repo",
                           "The Kodi repo accepts `InstallAddon` for nothing else."),

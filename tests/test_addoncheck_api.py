@@ -424,5 +424,101 @@ class TestKodiFloor(AddonCase):
         self.assertEqual(self.rows(files, "api.kodi-floor", release="matrix"), [])
 
 
+class TestUnknownName(AddonCase):
+    """The rule for API names no Kodi has."""
+
+    def subjects(self, body: str, **more: str) -> list[str]:
+        """Subjects of the rule's rows for the code, with any more files by their module name."""
+        files = {**code(body), **{f"resources/lib/{name}.py": text for name, text in more.items()}}
+        return sorted(r["subject"] for r in self.rows(files, "api.unknown-name"))
+
+    def test_module_names(self):
+        """An unknown function, constant or import is an error, one row per name."""
+        body = ("from xbmc import getInfo\nimport xbmcgui as gui\nxbmc.wait(1)\nxbmc.wait(2)\nx = gui.INPUT_STRING\n"
+                "xbmc.sleep(1)\ny = gui.ACTION_NAV_BACK, gui.NOTIFICATION_INFO, gui.KEY_BUTTON_A, xbmcvfs.delete('a')\n")
+        self.assertEqual(self.subjects(body), ["xbmc.getInfo", "xbmc.wait", "xbmcgui.INPUT_STRING"])
+        rows = {r["subject"]: r for r in self.rows(code(body), "api.unknown-name")}
+        self.assertEqual({r["severity"] for r in rows.values()}, {"error"})
+        self.assertIn("raises ImportError", rows["xbmc.getInfo"]["message"])
+        self.assertEqual(rows["xbmc.wait"]["message"], "Kodi's Python API has no xbmc.wait, so it raises AttributeError; "
+                                                       "used 2 times, this is the first")
+
+    def test_methods(self):
+        """Unknown methods give a row on a new object, a name, a self attribute and an info tag."""
+        body = ("def save(p):\n    with xbmcvfs.File(p, 'w') as out:\n        out.writeBytes(b'x')\n"
+                "def load(p):\n    src = xbmcvfs.File(p)\n    src.readlines()\n    src.readBytes()\n    src.close()\n"
+                "xbmcaddon.Addon().getId()\n"
+                "class Bar:\n    def __init__(self):\n        self.bar = None\n        self.bar = xbmcgui.DialogProgressBG()\n"
+                "    def stop(self):\n        return self.bar.iscanceled() or self.bar.isFinished()\n"
+                "li = xbmcgui.ListItem('a')\ntag = li.getVideoInfoTag()\ntag.setPlayCount(1)\ntag.setPlaycount(1)\n")
+        self.assertEqual(self.subjects(body), [
+            "xbmc.InfoTagVideo.setPlayCount", "xbmcaddon.Addon.getId", "xbmcgui.DialogProgressBG.iscanceled",
+            "xbmcvfs.File.readlines", "xbmcvfs.File.writeBytes"])
+
+    def test_unsure_objects(self):
+        """A name or attribute that may hold anything else gives no row."""
+        for body in ("def f(p, item):\n    item.nope()\nitem = xbmcvfs.File('a')\n",
+                     "def f(p):\n    f = xbmcvfs.File(p)\n    f = f.read()\n    f.split('a')\n",
+                     "for f in xbmcvfs.File('a'), 'b':\n    f.split('a')\n",
+                     "f, g = xbmcvfs.File('a'), 'b'\nf.split('a')\n",
+                     "class A:\n    def a(self):\n        self.f = xbmcvfs.File('a')\n    def b(self):\n"
+                     "        self.f = 'a'\n        self.f.split('a')\n",
+                     "class A:\n    def a(self, other):\n        self.f = xbmcvfs.File('a')\n        other.f.split('a')\n",
+                     "class Player(xbmc.Player):\n    def stopAll(self):\n        self.stopAll()\nPlayer().stopAll()\n",
+                     "gui = xbmcgui\ndef f():\n    gui = object()\n    gui.nope()\n",
+                     "f = f.nope()\nx = xbmc.Monitor().__class__\n"):
+            with self.subTest(body):
+                self.assertEqual(self.subjects(body), [])
+
+    def test_guarded_uses(self):
+        """A version check, an error handler, a presence test or setting the name itself passes."""
+        for body in ("if KODI_VERSION >= 24:\n    xbmc.nope()\n",
+                     "try:\n    xbmc.nope()\nexcept AttributeError:\n    pass\n",
+                     "try:\n    from xbmc import nope\nexcept ImportError:\n    pass\n",
+                     "if hasattr(xbmc, 'nope'):\n    xbmc.nope()\n",
+                     "def f():\n    if 'nope' not in dir(xbmc):\n        return\n    xbmc.nope()\n",
+                     "xbmc.nope = print\nxbmc.nope('a')\n", "setattr(xbmc, 'nope', print)\nxbmc.nope('a')\n"):
+            with self.subTest(body):
+                self.assertEqual(self.subjects(body), [])
+
+    def test_catch_all_handler(self):
+        """A catch-all handler passes only the statement its try opens with."""
+        self.assertEqual(self.subjects("try:\n    d = xbmcgui.DialogBusy()\n    d.create()\nexcept:\n    d = None\n"), [])
+        for body in ("try:\n    xbmc.log('a')\n    xbmc.nope()\nexcept Exception:\n    pass\n",
+                     "try:\n    for i in range(5):\n        xbmc.nope()\nexcept Exception:\n    pass\n",
+                     "try:\n    xbmc.nope()\n    xbmc.log('a')\nexcept ValueError:\n    pass\n"):
+            with self.subTest(body):
+                self.assertEqual(self.subjects(body), ["xbmc.nope"])
+
+    def test_unrelated_names(self):
+        """A test for another name, or the add-on's own class having the name, leaves the row."""
+        for body in ("if hasattr(xbmc, 'other'):\n    xbmc.nope()\n",
+                     "class A:\n    def a(self):\n        self.nope = 1\nxbmc.nope()\n"):
+            with self.subTest(body):
+                self.assertEqual(self.subjects(body), ["xbmc.nope"])
+
+    def test_other_rules_names(self):
+        """Names the removed, deprecated and newer name rules report are theirs alone."""
+        body = ("a = xbmc.abortRequested\nb = xbmc.LOGNOTICE\nc = xbmc.translatePath('a')\nxbmc.getDevicePowerStatus()\n"
+                "li = xbmcgui.ListItem('a')\nli.setIconImage('a')\nli.setInfo('video', {})\nli.setCount(1)\n")
+        self.assertEqual(self.subjects(body), [])
+
+    def test_closest_name(self):
+        """The message names a real one the branch has, or none when nothing is clearly closest."""
+        for release, unknown, closest in (
+                ("omega", "xbmcvfs.File('a').writeBytes", "xbmcvfs.File.write"),
+                ("omega", "xbmc.executeBuiltin", "xbmc.executebuiltin"),
+                ("omega", "xbmc.waitForAbort", "xbmc.Monitor.waitForAbort"),
+                ("omega", "xbmcgui.Dialog().close", "xbmcgui.DialogProgress.close"),
+                ("omega", "xbmcgui.translatePath", "xbmcvfs.translatePath"),
+                ("omega", "xbmc.LOGWARN", "xbmc.LOGWARNING"), ("omega", "xbmcvfs.makedirs", "xbmcvfs.mkdirs"),
+                ("omega", "xbmcaddon.Addon().getString", "xbmcaddon.Settings.getString"),
+                ("matrix", "xbmcaddon.Addon().getString", "xbmcaddon.Addon.getSetting"),
+                ("omega", "xbmcgui.ListItem().setTitle", ""), ("omega", "xbmcvfs.remove", "")):
+            with self.subTest(unknown, release=release):
+                row, = self.rows(code(f"x = {unknown}\n"), "api.unknown-name", release=release)
+                self.assertEqual(row["message"].partition("; the closest real name is ")[2], closest)
+
+
 if __name__ == "__main__":
     unittest.main()

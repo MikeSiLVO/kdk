@@ -35,7 +35,7 @@ class Use(NamedTuple):
 
 @functools.lru_cache(maxsize=1)
 def _python_api() -> dict[str, dict]:
-    """The branch each newer name is from, and the branch and position of each newer argument."""
+    """All names by owner, the branch of each newer one, and branch and place of newer arguments."""
     with open(os.path.join(os.path.dirname(__file__), "data", "pythonapi.json"), encoding="utf-8") as f:
         return json.load(f)
 
