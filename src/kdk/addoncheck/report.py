@@ -7,6 +7,7 @@ from collections import Counter
 from kdk import __version__ as KDK_VERSION
 
 from ..output.payload import FORMAT_VERSION, _rows
+from .fixes import FIXES
 from .rules import ADDON_CHECKER, ERROR, HINT, PREFIXES, RULES, WARNING
 
 
@@ -42,9 +43,9 @@ def render_json(result: dict, issues: dict) -> dict:
 
 
 def rule_rows() -> list[dict]:
-    """Each add-on rule with its check, severity, description and kodi-addon-checker level."""
+    """Each add-on rule with its check, severity, texts and kodi-addon-checker level."""
     return [{"id": rule, "check": PREFIXES[rule.split(".")[0]], "severity": severity, "description": text,
-             "addon_checker": ADDON_CHECKER.get(rule)}
+             "fix": FIXES[rule][0], "why": FIXES[rule][1], "addon_checker": ADDON_CHECKER.get(rule)}
             for rule, (severity, text) in sorted(RULES.items())]
 
 

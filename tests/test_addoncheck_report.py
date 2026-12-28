@@ -9,8 +9,10 @@ import unittest
 from pathlib import Path
 
 from addons import METADATA, AddonCase, addon_xml, clean_files
+from kdk.addoncheck.fixes import FIXES
 from kdk.addoncheck.report import render_json
 from kdk.addoncheck.rules import ADDON_CHECKER, PREFIXES, RULES
+from kdk.libs.validation.repo import ARTWORK
 from kdk.output.compare import compare, mismatch
 from kdk.output.payload import render_rules
 
@@ -45,6 +47,22 @@ class TestRegistry(unittest.TestCase):
         """Every id has a known prefix, and every checker level is a registered id."""
         self.assertTrue(all(rule.split(".")[0] in PREFIXES for rule in RULES))
         self.assertEqual(set(ADDON_CHECKER) - set(RULES), set())
+
+    def test_every_rule_says_what_to_do(self):
+        """Every rule has a short fix without a full stop, and a why of one sentence or none."""
+        self.assertEqual(set(FIXES), set(RULES))
+        self.assertEqual([r for r, (fix, _) in FIXES.items() if not 0 < len(fix) <= 60 or fix.endswith(".")], [])
+        self.assertEqual([r for r, (_, why) in FIXES.items() if why and (why[-1] != "." or ". " in why)], [])
+        self.assertTrue(all((fix + why).isascii() for fix, why in FIXES.values()))
+        rows = {row["id"]: (row["fix"], row["why"]) for row in render_rules()["addon_rules"]}
+        self.assertEqual(rows, FIXES)
+
+    def test_artwork_texts_name_the_allowed_sizes(self):
+        """The artwork texts name each size and file size limit the checks allow."""
+        sizes = {f"{w}x{h}" for _, allowed, _, _ in ARTWORK.values() for w, h in allowed}
+        self.assertEqual(set(re.findall(r"\d+x\d+", FIXES["art.size"][1])), sizes)
+        limits = {limit for _, _, limit, _ in ARTWORK.values() if limit}
+        self.assertEqual({int(n) for n in re.findall(r"\d+", FIXES["art.file-size"][1])}, limits)
 
     def test_rules_json_keeps_the_skin_list(self):
         """`kdk rules --json` adds addon_rules beside the unchanged skin rules."""
