@@ -1,4 +1,4 @@
-"""Check for names Kodi's Python API does not have, such as a method spelled wrong."""
+"""Check for names Kodi's Python API does not have or has dropped, such as a misspelled method."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from .floor import Use, _guarded, _python_api, _unread_annotations
 from .names import RETURNS, Names, file_names
 from .origins import DEFS
 from .plugin import _parents_of
-from .releases import higher
+from .releases import display, higher
 from .rules import finding
 from .submission import Submission
 
@@ -77,17 +77,16 @@ def _on_self(node: ast.Attribute) -> bool:
 
 
 def check(sub: Submission) -> list[dict]:
-    """Issue rows for unguarded uses of names no Kodi has, one per name."""
-    rows, expected = [], _expected(sub)
+    """Issue rows for unguarded uses of names no Kodi has or the branch dropped, one per name."""
+    rows, expected, dropped = [], _expected(sub), _dropped(sub.release)
     for rel, tree in sub.own_code().items():
         parents = _parents_of(sub, rel)
         holders, unread = Holders(file_names(sub, rel), tree, parents), _unread_annotations(tree)
         for node in ast.walk(tree):
-            for use in _uses(holders, node):
+            for use in _uses(holders, dropped, node):
                 if use.subject.rpartition(".")[2] not in expected and id(node) not in unread and \
                         not _tried(node, parents) and not _guarded(sub, rel, use, node):
-                    rows.append(finding("api.unknown-name", sub.abs(rel), getattr(node, "lineno", 0), use.subject,
-                                        _message(sub, use)))
+                    rows.append(_row(sub, sub.abs(rel), getattr(node, "lineno", 0), use))
     return _first_uses(rows)
 
 
@@ -100,7 +99,15 @@ def _tried(node: ast.AST, parents: dict) -> bool:
         any(_caught(handler) & BROAD for handler in block.handlers)
 
 
-def _uses(holders: Holders, node: ast.AST) -> list[Use]:
+@functools.lru_cache(maxsize=1)
+def _dropped(release: str) -> dict[str, str]:
+    """Names missing on the branch that an older one has, each with the first branch without it."""
+    # xbmc.translatePath has a rule of its own
+    return {name: branch for name, branch in _python_api()["removed"].items()
+            if branch not in higher(release) and name != OLD_PATH}
+
+
+def _uses(holders: Holders, dropped: dict[str, str], node: ast.AST) -> list[Use]:
     """Names at an import or attribute that the Kodi module or class it is read from lacks."""
     if isinstance(node, ast.ImportFrom) and not node.level:
         owner, names, error = node.module or "", [a.name for a in node.names if a.name != "*"], "ImportError"
@@ -109,8 +116,9 @@ def _uses(holders: Holders, node: ast.AST) -> list[Use]:
     else:
         return []
     known = holders.known.get(owner)
-    return [Use(f"{owner}.{name}", "", error) for name in names
-            if known and name not in known and not name.startswith("__") and f"{owner}.{name}" not in REMOVED]
+    lacking = [f"{owner}.{name}" for name in names if known and not name.startswith("__") and
+               (name not in known or f"{owner}.{name}" in dropped)]
+    return [Use(name, dropped.get(name, ""), error) for name in lacking if name not in REMOVED]
 
 
 def _expected(sub: Submission) -> set[str]:
@@ -131,11 +139,15 @@ def _expected(sub: Submission) -> set[str]:
     return found
 
 
-def _message(sub: Submission, use: Use) -> str:
-    """What the name raises, with the closest real one when there is one."""
+def _row(sub: Submission, file: str, line: int, use: Use) -> dict:
+    """Row for a name the branch dropped, or for one no Kodi has and the closest real one if any."""
+    if use.branch:
+        return finding("py.removed-api", file, line, use.subject,
+                       f"{use.subject} is removed in {display(use.branch)} and newer, where it raises {use.error}")
     closest = _closest(sub, *use.subject.rsplit(".", 1))
-    return f"Kodi's Python API has no {use.subject}, so it raises {use.error}" + \
-        (f"; the closest real name is {closest}" if closest else "")
+    return finding("api.unknown-name", file, line, use.subject,
+                   f"Kodi's Python API has no {use.subject}, so it raises {use.error}" +
+                   (f"; the closest real name is {closest}" if closest else ""))
 
 
 def _closest(sub: Submission, owner: str, name: str) -> str:
@@ -150,7 +162,8 @@ def _closest(sub: Submission, owner: str, name: str) -> str:
         near = [p for p in elsewhere if p.split(".")[0] == owner.split(".")[0] or "." not in p + owner]
         place = near[0] if len(near) == 1 else _likest(owner, [p for p in near if _extends(p, owner)], 0)
         return f"{place}.{name}" if place else ""
-    found = _likest(name, [n for n in own if _extends(n, name)], 0) or _likest(name, own, 0.84)
+    alike = [n for n in own if n.isupper() == name.isupper()]
+    found = _likest(name, [n for n in alike if _extends(n, name)], 0) or _likest(name, alike, 0.84)
     return f"{owner}.{found}" if found else ""
 
 
@@ -158,7 +171,7 @@ def _closest(sub: Submission, owner: str, name: str) -> str:
 def _held(release: str) -> dict[str, list[str]]:
     """Names each Kodi module and class has on the branch, without the removed ones."""
     api, newer = _python_api(), higher(release)
-    gone = {*REMOVED, OLD_PATH}
+    gone = {*REMOVED, OLD_PATH, *_dropped(release)}
     return {place: [n for n in names if f"{place}.{n}" not in gone and api["names"].get(f"{place}.{n}") not in newer]
             for place, names in api["known"].items() if api["names"].get(place) not in newer}
 

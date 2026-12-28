@@ -1,4 +1,4 @@
-"""Write pythonapi.json: all Kodi Python names, and newer names and arguments by first branch."""
+"""Write pythonapi.json: Kodi Python names, newer names and arguments, removed names, by branch."""
 
 from __future__ import annotations
 
@@ -178,8 +178,9 @@ def main() -> int:
         print("usage: pythonapi.py <kodi clone>", file=sys.stderr)
         return 2
     clone = sys.argv[1]
-    data: dict[str, dict] = {"source": {}, "names": {}, "arguments": {}}
+    data: dict[str, dict] = {"source": {}, "names": {}, "arguments": {}, "removed": {}}
     older: dict[str, list[str]] = {}
+    before: set[str] = set()
     known: dict[str, set[str]] = {}
     for branch, ref in REFS.items():
         sha = subprocess.run(["git", "-C", clone, "rev-parse", "--short=10", ref], capture_output=True, text=True,
@@ -188,14 +189,19 @@ def main() -> int:
         api = python_api(clone, ref)
         # the oldest branch has nothing to be newer than
         names, arguments = newer(older, api) if older else ([], {})
-        data["names"].update(dict.fromkeys(names, branch))
+        held = members(clone, ref, api)
+        now = {f"{owner}.{name}" for owner in held for name in held[owner]}
+        constants = sorted(name for name in now - before if name.rpartition(".")[2].isupper()) if before else []
+        data["names"].update(dict.fromkeys(names + constants, branch))
+        data["removed"].update(dict.fromkeys(sorted(before - now), branch))
         for name, added in sorted(arguments.items()):
             data["arguments"].setdefault(name, {}).update({arg: [branch, place] for arg, place in added.items()})
-        for owner, held in members(clone, ref, api).items():
-            known.setdefault(owner, set()).update(held)
-        print(f"{branch}: {len(api)} names, {len(names)} new, {len(arguments)} with new arguments")
-        older = api
-    data["known"] = {owner: sorted(held) for owner, held in sorted(known.items()) if held}
+        for owner in held:
+            known.setdefault(owner, set()).update(held[owner])
+        print(f"{branch}: {len(api)} names, {len(names)} new, {len(arguments)} with new arguments, "
+              f"{len(constants)} new constants, {len(before - now)} removed")
+        older, before = api, now
+    data["known"] = {owner: sorted(names) for owner, names in sorted(known.items()) if names}
     OUT.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     return 0
 

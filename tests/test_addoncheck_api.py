@@ -357,6 +357,20 @@ class TestKodiFloor(AddonCase):
                       "(Nexus), which raises AttributeError on Kodi 19 (Matrix)", shared["message"])
         self.assertIn("used 4 times", shared["message"])
 
+    def test_newer_constants(self):
+        """A newer constant gives a row on older branches only, and none behind a guard."""
+        body = "a = xbmc.DEVICE_POWER_ON\nb = xbmcgui.DLG_YESNO_NO_BTN\nc = xbmcgui.ACTION_NAV_BACK\n"
+        self.assertEqual(self.subjects(body, "matrix"), ["xbmc.DEVICE_POWER_ON", "xbmcgui.DLG_YESNO_NO_BTN"])
+        self.assertEqual(self.subjects(body), ["xbmc.DEVICE_POWER_ON"])
+        self.assertEqual(self.subjects(body, "piers"), [])
+        row, = self.rows(code(body), "api.kodi-floor")
+        self.assertIn("xbmc.DEVICE_POWER_ON is new in Kodi 22 (Piers), which raises AttributeError", row["message"])
+        for guarded in ("if KODI_VERSION >= 22:\n    a = xbmc.DEVICE_POWER_ON\n",
+                        "if hasattr(xbmc, 'DEVICE_POWER_ON'):\n    a = xbmc.DEVICE_POWER_ON\n",
+                        "try:\n    a = xbmc.DEVICE_POWER_ON\nexcept AttributeError:\n    a = 1\n"):
+            with self.subTest(guarded):
+                self.assertEqual(self.subjects(guarded), [])
+
     def test_class_of_the_object(self):
         """The class comes from the object's own function; a name holding two there gives no row."""
         body = ("li = xbmcgui.ListItem('a')\ndef video():\n    tag = li.getVideoInfoTag()\n    tag.setRating(5)\n"
@@ -503,6 +517,26 @@ class TestUnknownName(AddonCase):
                 "li = xbmcgui.ListItem('a')\nli.setIconImage('a')\nli.setInfo('video', {})\nli.setCount(1)\n")
         self.assertEqual(self.subjects(body), [])
 
+    def test_dropped_constants(self):
+        """A constant Kodi 21 lacks is a removed name from omega on, unless the use is guarded."""
+        body = "from xbmcgui import ICON_TYPE_FILES\na = xbmcgui.ICON_TYPE_NONE\nb = xbmcgui.ICON_TYPE_NONE\n"
+        for release, found in (("matrix", []), ("nexus", []), ("omega", ["FILES", "NONE"]), ("piers", ["FILES", "NONE"]),
+                               ("q", ["FILES", "NONE"])):
+            with self.subTest(release=release):
+                rows = self.rows(code(body), "py.removed-api", release=release)
+                self.assertEqual(sorted(r["subject"] for r in rows), [f"xbmcgui.ICON_TYPE_{name}" for name in found])
+        rows = {r["subject"]: r for r in self.rows(code(body), "py.removed-api")}
+        self.assertEqual({r["severity"] for r in rows.values()}, {"error"})
+        self.assertEqual(rows["xbmcgui.ICON_TYPE_NONE"]["message"],
+                         "xbmcgui.ICON_TYPE_NONE is removed in Kodi 21 (Omega) and newer, where it raises "
+                         "AttributeError; used 2 times, this is the first")
+        for guarded in ("if KODI_VERSION < 21:\n    a = xbmcgui.ICON_TYPE_NONE\n",
+                        "a = xbmcgui.ICON_TYPE_NONE if hasattr(xbmcgui, 'ICON_TYPE_NONE') else 101\n",
+                        "try:\n    a = xbmcgui.ICON_TYPE_NONE\nexcept AttributeError:\n    a = 101\n"):
+            with self.subTest(guarded):
+                self.assertEqual(self.rows(code(guarded), "py.removed-api"), [])
+        self.assertEqual(self.subjects(body), [])
+
     def test_closest_name(self):
         """The message names a real one the branch has, or none when nothing is clearly closest."""
         for release, unknown, closest in (
@@ -514,7 +548,11 @@ class TestUnknownName(AddonCase):
                 ("omega", "xbmc.LOGWARN", "xbmc.LOGWARNING"), ("omega", "xbmcvfs.makedirs", "xbmcvfs.mkdirs"),
                 ("omega", "xbmcaddon.Addon().getString", "xbmcaddon.Settings.getString"),
                 ("matrix", "xbmcaddon.Addon().getString", "xbmcaddon.Addon.getSetting"),
-                ("omega", "xbmcgui.ListItem().setTitle", ""), ("omega", "xbmcvfs.remove", "")):
+                ("omega", "xbmcgui.ListItem().setTitle", ""), ("omega", "xbmcvfs.remove", ""),
+                ("omega", "xbmcgui.ACTION_PREV_SUBTITLES", ""),
+                ("piers", "xbmcgui.ACTION_PREV_SUBTITLES", "xbmcgui.ACTION_PREV_SUBTITLE"),
+                ("nexus", "xbmcgui.ICON_TYPE_WEATHERS", "xbmcgui.ICON_TYPE_WEATHER"),
+                ("omega", "xbmcgui.ICON_TYPE_WEATHERS", "")):
             with self.subTest(unknown, release=release):
                 row, = self.rows(code(f"x = {unknown}\n"), "api.unknown-name", release=release)
                 self.assertEqual(row["message"].partition("; the closest real name is ")[2], closest)

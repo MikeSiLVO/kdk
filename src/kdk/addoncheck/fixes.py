@@ -218,7 +218,7 @@ FIXES = {
                                  "It shows the same notification without a builtin string to build."),
     "api.jsonrpc-schema": ("Use JSON-RPC methods and properties this Kodi has",
                            "`JSONRPC.Introspect` lists what there is."),
-    "api.kodi-floor": ("Guard newer Kodi calls with a version check", ""),
+    "api.kodi-floor": ("Guard newer Kodi features with a version check", ""),
     "api.unknown-name": ("Use names Kodi's Python API has",
                          "The [Kodi development docs](https://xbmc.github.io/docs.kodi.tv/master/kodi-dev-kit/"
                          "group__python.html) list them."),
