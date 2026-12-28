@@ -56,13 +56,17 @@ def _rows(rows, root):
 
 
 def render_rules():
-    """Payload listing skin rules, then add-on rules, with check, what each reports, repo level."""
+    """Payload listing skin rules, then add-on rules, with check, description, fix, repo level."""
     from kdk.addoncheck.report import rule_rows
     from kdk.libs.validation.rules import ADDON_CHECKER, BLOCKING_WARNINGS, PREFIXES, RULES
 
-    rules = [{"id": rule, "check": PREFIXES[rule.split(".")[0]], "description": text,
-              "addon_checker": ADDON_CHECKER.get(rule), "blocking_warning": rule in BLOCKING_WARNINGS}
-             for rule, text in sorted(RULES.items())]
+    from .fixes import FIXES
+
+    rules = []
+    for rule, text in sorted(RULES.items()):
+        fix, why = FIXES.get(rule, ("", ""))
+        rules.append({"id": rule, "check": PREFIXES[rule.split(".")[0]], "description": text, "fix": fix, "why": why,
+                      "addon_checker": ADDON_CHECKER.get(rule), "blocking_warning": rule in BLOCKING_WARNINGS})
     return {"format_version": FORMAT_VERSION, "kdk_version": __version__, "rules": rules, "addon_rules": rule_rows()}
 
 

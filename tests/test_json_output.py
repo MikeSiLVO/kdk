@@ -8,7 +8,7 @@ from pathlib import Path
 
 from kdk import __version__
 from kdk.libs.infoprovider.provider import InfoProvider
-from kdk.output.payload import render_json
+from kdk.output.payload import render_json, render_rules
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 SKIN = Path(__file__).resolve().parent / "fixtures" / "dirty_skin"
@@ -114,3 +114,41 @@ def test_rules_lists_every_registered_rule_with_its_check():
     blocking = {r["id"]: r["blocking_warning"] for r in payload["rules"]}
     assert [blocking[r] for r in ("repo.schema", "repo.no-screenshot", "xml.parse-error", "fonts.undefined")] == [
         True, True, False, False]
+
+
+# rules that never report an error or block, and a crashed check, which no skin author can fix
+WITHOUT_FIX = set("""
+fonts.file-case-mismatch fonts.core-file-case-mismatch fonts.obsolete-unicode fonts.fontset-missing-font13
+fonts.duplicate fonts.inconsistent-missing fonts.inconsistent-extra fonts.unused
+images.unavailable images.bundle-beside-sources images.not-in-sources images.case-mismatch images.wrong-path
+ids.use-name ids.custom-window-range labels.missing-info labels.addon-id labels.not-translated
+files.non-ascii-name files.python-script files.keymap files.leftover files.context-item files.po-trailing-text
+repo.nested-addon repo.file-type repo.empty-asset repo.po-duplicate-id
+xml.invalid-tag xml.invalid-attr xml.theme-only-color xml.unknown-viewtype xml.invalid-variable-value xml.type-case
+xml.default-type-case xml.nested-control xml.redundant xml.include-duplicate-tag xml.plugin-untraced
+xml.plugin-typed-text xml.xsp-untraced xml.xsp-typed-text xml.text-outside-definition xml.ignore-unknown-check
+xml.ignore-file-incomplete kdk.unknown-check-type kdk.check-failed
+""".split())
+
+
+def test_every_blocking_rule_says_what_to_do():
+    """Each rule that can block has a short fix without a full stop, and a short why or none."""
+    from kdk.libs.validation.rules import BLOCKING_WARNINGS, RULES
+    from kdk.output.fixes import FIXES
+
+    assert set(FIXES) == set(RULES) - WITHOUT_FIX
+    assert not BLOCKING_WARNINGS & WITHOUT_FIX
+    assert [r for r, (fix, _) in FIXES.items() if not 0 < len(fix) <= 52 or fix.endswith(".")] == []
+    assert [r for r, (_, why) in FIXES.items() if why and (why[-1] != "." or ". " in why or len(why) > 60)] == []
+    assert [r for r, texts in FIXES.items() if any(t.count("`") % 2 or not t.isascii() for t in texts)] == []
+    rows = {r["id"]: (r["fix"], r["why"]) for r in render_rules()["rules"]}
+    assert rows == {**{rule: ("", "") for rule in WITHOUT_FIX}, **FIXES}
+
+
+def test_dirty_skin_errors_have_a_fix():
+    """Every error in the dirty fixture belongs to a rule that says what to do."""
+    from kdk.output.fixes import FIXES
+
+    categories = json.loads(run_json().stdout)["categories"]
+    failing = {row["rule"] for rows in categories.values() for row in rows if row["severity"] == "error"}
+    assert failing and failing <= set(FIXES)
