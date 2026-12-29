@@ -10,7 +10,7 @@ import xml.etree.ElementTree as StdET
 from collections import defaultdict
 
 from ..libs.validation.repo import WHITELIST
-from .names import reached
+from .names import file_names, reached
 from .rules import HINT, WARNING, finding
 from .submission import DEV_FOLDERS, Submission
 
@@ -22,6 +22,7 @@ DEV_FILES = ("*.pyc", "*.pyo", ".travis.yml", "setup.py", "setup.cfg", "manifest
              "publication_checklist.md", "contributing.md", "claude.md", "agents.md", "todo.md", "todo.txt")
 # inside bundled third-party code only these count; its own packaging files are its business
 BUNDLED_DEV = {"__pycache__", "*.pyc"}
+PACKAGERS = {"setuptools", "distutils"}
 DOC_FOLDERS = {"docs", "doc", "examples"}
 BINARY_ENDINGS = (".so", ".dll", ".dylib", ".exe", ".pyd", ".mo", ".jar", ".apk")
 BINARY_MAGIC = (b"\x7fELF", b"MZ", b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe",
@@ -139,14 +140,23 @@ def _init_rows(sub: Submission) -> list[dict]:
             for rel, tree in sub.own_code().items() if rel.rsplit("/", 1)[-1] == "__init__.py" and not tree.body]
 
 
-def _dev_name(name: str, bundled: bool) -> bool:
-    """True when a file name is a development file, cache or leftover that must not ship."""
-    patterns = BUNDLED_DEV if bundled else DEV_FILES
-    return any(fnmatch.fnmatchcase(name.lower(), pattern) for pattern in patterns)
+def _dev_file(sub: Submission, rel: str) -> bool:
+    """True when a file is a development file, cache or leftover that must not ship."""
+    name = rel.rsplit("/", 1)[-1].lower()
+    # below the root setup.py is also a normal module name
+    if name == "setup.py" and "/" in rel and not _builds_package(sub, rel):
+        return False
+    patterns = BUNDLED_DEV if sub.bundled(rel) else DEV_FILES
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+
+
+def _builds_package(sub: Submission, rel: str) -> bool:
+    """True when a Python file imports setuptools or distutils."""
+    return rel in sub.trees() and any(name.split(".")[0] in PACKAGERS for name in file_names(sub, rel).bound.values())
 
 
 def _unwanted_rows(sub: Submission) -> tuple[list[dict], set[str]]:
-    """Git, development and documentation files and folders, with the files those rows cover."""
+    """Git, development and documentation rows, with the files the first two kinds cover."""
     rows, reported, flagged = [], set(), []
     for rel in sorted(sub.dirs):
         if any(rel.startswith(f + "/") for f in flagged):
@@ -174,7 +184,7 @@ def _unwanted_rows(sub: Submission) -> tuple[list[dict], set[str]]:
         if name in GIT_NAMES:
             rows.append(finding("files.git", sub.abs(rel), 0, rel, f"{rel} is a git file; it does not belong in "
                                                                    f"the add-on"))
-        elif _dev_name(name, sub.bundled(rel)):
+        elif _dev_file(sub, rel):
             rows.append(finding("files.dev", sub.abs(rel), 0, rel,
                                 f"{rel} is a development file, cache or leftover; it does not belong in the add-on"))
         else:

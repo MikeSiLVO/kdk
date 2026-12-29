@@ -25,6 +25,16 @@ class TestUnwanted(AddonCase):
         self.assertEqual(sorted(r["subject"] for r in self.rows(files, "files.dev")),
                          ["pyproject.toml", "resources/lib/x.pyc"])
 
+    def test_setup_py_below_the_root(self):
+        """A setup.py below the root counts only when it imports a packaging tool."""
+        files = {**clean_files(), "setup.py": "x = 1\n", "resources/lib/dialogs/setup.py": "import xbmcgui\n",
+                 "resources/lib/zone/setup.py": "from setuptools import setup\nsetup()\n",
+                 "resources/lib/enum/setup.py": "import distutils.core\n", "resources/lib/old/setup.py": "print 'x'\n",
+                 "resources/lib/zone/setup.cfg": ""}
+        self.assertEqual(sorted(r["subject"] for r in self.rows(files, "files.dev")),
+                         ["resources/lib/enum/setup.py", "resources/lib/zone/setup.cfg", "resources/lib/zone/setup.py",
+                          "setup.py"])
+
     def test_dev_files_reviewers_ask_about(self):
         """Lock, coverage, IDE, art source, checklist, agent and to-do files are flagged."""
         files = {**clean_files(), "poetry.lock": "", "codecov.yml": "", ".project": "", "art.xcf": b"\x00",
