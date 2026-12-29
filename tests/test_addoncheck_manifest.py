@@ -87,6 +87,18 @@ class TestVersion(AddonCase):
         self.assertNotIn("addon.version-above-newer", rules)
         self.assertTrue(any("copies.json" in n and "Piers" in n for n in result["notices"]))
 
+    def test_version_compare_turned_off(self):
+        """Off, the held version gives no row, imports are still checked and one list is enough."""
+        imports = IMPORTS + '\n    <import addon="script.module.gone" version="1.0.0"/>'
+        self.write_index("omega", index_entry("script.test", "1.0.0"))
+        files = clean_files(version="1.0", imports=imports)
+        result = self.run_check(files, compare_version=False)
+        rules = [r["rule"] for rows in result["issues"].values() for r in rows]
+        self.assertIn("deps.unavailable", rules)
+        self.assertEqual(sorted([*rules, "addon.version-not-higher"]), self.rules(files))
+        self.assertEqual(len(result["notices"]), 1)
+        self.assertIn("--no-version-compare", result["notices"][0])
+
     def test_no_index_skips_with_a_notice(self):
         """Without an index folder the branch rules are skipped and one notice says so."""
         result = self.run_check(clean_files(), index=False)

@@ -85,7 +85,7 @@ def check(sub: Submission) -> list[dict]:
 
 
 def _version_rows(sub: Submission, root) -> list[dict]:
-    """Version form and style, against this, older, newer branches; notice when it can't compare."""
+    """Version form, and if good its style and branch comparison, or a notice when that is off."""
     version = sub.version
     if not version or not VERSION.match(version):
         what = f"Version {version!r} is not a version the Kodi repo accepts" if version else "addon.xml has no version"
@@ -96,11 +96,21 @@ def _version_rows(sub: Submission, root) -> list[dict]:
     if not VERSION_STYLE.match(version):
         rows.append(finding("addon.version-style", sub.xml_path, root.sourceline, "version",
                             f"Version {version} is not major.minor.revision such as 1.0.0"))
+    if sub.compare_version:
+        return rows + _branch_rows(sub, root)
+    sub.notices.append("The version was not compared with the ones the Kodi repo holds, as --no-version-compare asks")
+    return rows
+
+
+def _branch_rows(sub: Submission, root) -> list[dict]:
+    """Version against this, older and newer branches' copies; a notice when it can't compare."""
+    version = sub.version
     parsed = versions.parse(version)
     if parsed is None:
         sub.notices.append(f"Version {version} is not a PEP 440 version, so it was not compared with the "
                            f"versions the branches hold")
-        return rows
+        return []
+    rows = []
     held = sub.index.highest(sub.release, sub.addon_id)
     held_parsed = versions.parse(held)
     if held_parsed is not None and parsed <= held_parsed:
@@ -113,6 +123,12 @@ def _version_rows(sub: Submission, root) -> list[dict]:
                             f"get this update" if source == sub.release else
                             f"{name} already holds version {held}, which {display(sub.release)} users get through "
                             f"fallback; this copy needs a version above {held} to replace it"))
+    return rows + _newer_rows(sub, root, parsed)
+
+
+def _newer_rows(sub: Submission, root, parsed: Version) -> list[dict]:
+    """Version against newer branches' own copies; a notice when a branch's copy is unknown."""
+    version, rows = sub.version, []
     for branch in higher(sub.release):
         held = sub.index.highest(branch, sub.addon_id)
         held_parsed = versions.parse(held)

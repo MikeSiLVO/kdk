@@ -30,11 +30,12 @@ PARSER = ET.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, r
 class Submission:
     """An add-on folder with its parsed addon.xml, file list, target branch and branch lists."""
 
-    def __init__(self, path: str, release: str, index: Index, tree: str | None = None):
+    def __init__(self, path: str, release: str, index: Index, tree: str | None = None, compare_version: bool = True):
         self.path = os.path.abspath(path)
         self.folder = os.path.basename(os.path.normpath(self.path))
         self.release = release
         self.index = index
+        self.compare_version = compare_version
         self.notices: list[str] = []
         self.xml_path = os.path.join(self.path, "addon.xml")
         self.missing = not os.path.isfile(self.xml_path)

@@ -150,7 +150,7 @@ kdk addon rules                # Every add-on rule id with what it reports
 
 `--release` is required: the Kodi repo branch the add-on is submitted to, one of `matrix`, `nexus`, `omega`, `piers` or `q`.
 
-`--index <folder>` adds the checks that compare with the Kodi repo, such as whether the version is higher than the copy already on the branch and whether each import exists there. The folder holds each branch's add-on list as `<branch>.xml.gz`, saved from `https://mirrors.kodi.tv/addons/<branch>/addons.xml.gz`. Without it those checks are skipped and the summary says so.
+`--index <folder>` adds the checks that compare with the Kodi repo, such as whether the version is higher than the copy already on the branch and whether each import exists there. The folder holds each branch's add-on list as `<branch>.xml.gz`, saved from `https://mirrors.kodi.tv/addons/<branch>/addons.xml.gz`. Without it those checks are skipped and the summary says so. Add `--no-version-compare` to check an add-on whose current version is already in the Kodi repo; only the version comparison is skipped.
 
 `--json` (with `-o` to write a file), `--severity`, `--category`, `--strict`, `--exit-zero` and `--github` work as they do for `kdk validate`, with the same exit codes. Severities mean the same as for skins: an error blocks a submission, a warning is the reviewer's call, and a hint breaks nothing but may be a mistake.
 

@@ -8,7 +8,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from addons import METADATA, AddonCase, addon_xml, clean_files
+from addons import METADATA, AddonCase, addon_xml, clean_files, index_entry
 from kdk.addoncheck.fixes import FIXES, SHOWS
 from kdk.addoncheck.report import render_json
 from kdk.addoncheck.rules import ADDON_CHECKER, PREFIXES, RULES
@@ -161,6 +161,13 @@ class TestCommandLine(AddonCase):
         os.remove(os.path.join(dirty, "resources", "bad.json"))
         self.assertEqual(self.kdk("addon", "validate", dirty, "--release", "omega", "--strict").returncode, 0)
         self.assertEqual(self.kdk("addon", "validate", dirty, "--release", "leia").returncode, 2)
+
+    def test_no_version_compare(self):
+        """The version the Kodi repo already holds exits 1, and 0 with --no-version-compare."""
+        self.write_index("omega", index_entry("script.test", "1.0.0"))
+        run = ("addon", "validate", self.make(clean_files()), "--release", "omega", "--index", self.index)
+        self.assertEqual(self.kdk(*run).returncode, 1)
+        self.assertEqual(self.kdk(*run, "--no-version-compare").returncode, 0)
 
     def test_json_to_file(self):
         """With --json and -o the payload goes to the file and stdout stays empty."""

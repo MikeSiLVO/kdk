@@ -133,10 +133,10 @@ class AddonCase(unittest.TestCase):
                 f.write(content if isinstance(content, bytes) else content.encode("utf-8"))
         return path
 
-    def run_check(self, files: dict, release="omega", folder="script.test", index=True, tree=None) -> dict:
-        """Validate the add-on built from the files; returns the result."""
+    def run_check(self, files: dict, release="omega", folder="script.test", index=True, **options) -> dict:
+        """Run the check on an add-on built from the files; returns the result."""
         path = self.make(files, folder)
-        return validate_addon(path, release, index_dir=self.index if index else None, tree=tree)
+        return validate_addon(path, release, index_dir=self.index if index else None, **options)
 
     def rows(self, files: dict, rule_prefix="", **kwargs) -> list[dict]:
         """Rows of the run whose rule starts with the prefix given."""

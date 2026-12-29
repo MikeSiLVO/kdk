@@ -23,8 +23,9 @@ CHECKS = (manifest, dependencies, files, languages, translations, strings, licen
 BROKEN_CHECKS = (manifest, dependencies)
 
 
-def validate_addon(path: str, release: str, *, index_dir: str | None = None, tree: str | None = None) -> dict:
-    """Run the checks the folder's addon.xml allows; returns issues by category, or an error."""
+def validate_addon(path: str, release: str, *, index_dir: str | None = None, tree: str | None = None,
+                   compare_version: bool = True) -> dict:
+    """Validate by the checks addon.xml allows; returns issues by category, or an error."""
     path = os.path.abspath(path)
     started = time.time()
     result = {"issues": {}, "addon_name": os.path.basename(path), "addon_path": path, "addon_id": "",
@@ -39,7 +40,7 @@ def validate_addon(path: str, release: str, *, index_dir: str | None = None, tre
     if tree and not os.path.isfile(tree):
         return {**result, "error": f"{tree} is not a file"}
     index = Index(index_dir)
-    sub = Submission(path, release, index, tree)
+    sub = Submission(path, release, index, tree, compare_version)
     checks = (manifest,) if sub.missing else BROKEN_CHECKS if sub.broken else CHECKS
     rows = []
     for check in checks:

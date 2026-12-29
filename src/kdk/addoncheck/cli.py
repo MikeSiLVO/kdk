@@ -20,6 +20,8 @@ def add_parser(subparsers):
     validate.add_argument("--release", required=True, choices=TARGETS, help="Kodi repo branch the add-on targets")
     validate.add_argument("--index", metavar="DIR",
                           help="Folder holding <branch>.xml.gz, the Kodi repo's add-on list of each branch")
+    validate.add_argument("--no-version-compare", action="store_true",
+                          help="With --index, don't compare the add-on's version with the ones the Kodi repo holds")
     validate.add_argument("--tree", metavar="FILE",
                           help="`git ls-tree -r` output to take the file list and modes from, in place of the disk")
     validate.add_argument("--isolated", action="store_true",
@@ -77,7 +79,8 @@ def cmd_validate(args) -> int:
     from .core import validate_addon
     from .report import render_json
 
-    result = validate_addon(args.path, args.release, index_dir=args.index, tree=args.tree)
+    result = validate_addon(args.path, args.release, index_dir=args.index, tree=args.tree,
+                            compare_version=not args.no_version_compare)
     if result["error"]:
         return fail(result["error"], args.json)
     issues = _visible(result["issues"], args)
