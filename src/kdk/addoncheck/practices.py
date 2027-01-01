@@ -11,10 +11,10 @@ from lxml import etree as ET
 
 from . import access, origins
 from .aborts import Aborts
-from .names import Names, file_names, reached
+from .names import Names, _module_libraries, file_names, reached
 from .releases import PACKAGED_PYTHON, python_level, python_reason
 from .rules import ERROR, HINT, finding
-from .submission import MODULE_NAMES, PARSER, Submission
+from .submission import PARSER, Submission
 
 BUILTIN_GENERICS = {"list", "dict", "tuple", "set", "frozenset", "type"}
 
@@ -80,11 +80,11 @@ def check(sub: Submission) -> list[dict]:
     aborts = Aborts(sub)
     for rel, tree in sub.own_code().items():
         rows += _file_rows(sub, rel, tree, aborts)
-    names = MODULE_NAMES | {i[len("script.module."):].lower().replace("-", "_")
-                            for i in sub.index.ids(sub.release) if i.startswith("script.module.")}
+    libraries = _module_libraries(sub)
     for root in sub.bundled_roots():
         package = root.rsplit("/", 1)[-1]
-        if package.lower() in names:
+        # a package right in a module add-on's library is the module itself
+        if sub.repo_module(package) and root.removesuffix(package) not in libraries:
             rows.append(finding("py.vendored-module", sub.abs(root), 0, root + "/",
                                 f"{root}/ bundles {package}, which the Kodi repo ships as a module add-on; import "
                                 f"that instead", HINT))

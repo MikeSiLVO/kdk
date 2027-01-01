@@ -2,7 +2,7 @@
 
 import unittest
 
-from addons import METADATA, AddonCase, addon_xml, clean_files
+from addons import METADATA, AddonCase, addon_xml, clean_files, index_entry
 
 
 def code(body: str) -> dict:
@@ -612,6 +612,26 @@ class TestCodeScope(AddonCase):
         """A bundled requests package is a hint, and its own code is not checked."""
         files = {**clean_files(), "resources/lib/requests/__init__.py": "print('x')\n"}
         self.assertEqual(self.rules(files, "py."), ["py.vendored-module"])
+
+    def test_own_package_named_like_a_module(self):
+        """A lib/trakt imported through lib is own code; one imported as trakt is a copy."""
+        self.write_index("omega", index_entry("script.module.trakt", "1.0.0"))
+        files = {**clean_files(), "default.py": "from lib.trakt import client\nclient.run()\n", "lib/__init__.py": "",
+                 "lib/trakt/__init__.py": "", "lib/trakt/client.py": "def run():\n    print('x')\n"}
+        self.assertEqual(self.rules(files, "py."), ["py.print"])
+        files["lib/trakt/client.py"] = "from trakt.core import get\ndef run():\n    print(get())\n"
+        self.assertEqual(self.rules(files, "py."), ["py.vendored-module"])
+
+    def test_module_is_not_its_own_copy(self):
+        """A module add-on's library is not checked, and only another module inside it is a hint."""
+        self.write_index("omega", index_entry("script.module.trakt", "1.0.0"))
+        xml = addon_xml("script.module.trakt").replace(
+            '<extension point="xbmc.python.script" library="default.py"/>',
+            '<extension point="xbmc.python.module" library="lib"/>')
+        files = {**clean_files("script.module.trakt"), "addon.xml": xml, "lib/trakt/__init__.py": "print('x')\n"}
+        self.assertEqual(self.rules(files, "py.", folder="script.module.trakt"), [])
+        files["lib/vendor/requests/__init__.py"] = ""
+        self.assertEqual(self.rules(files, "py.", folder="script.module.trakt"), ["py.vendored-module"])
 
     def test_plaintext_keys(self):
         """A key-shaped literal warns; placeholders, words, short and decoded values do not."""

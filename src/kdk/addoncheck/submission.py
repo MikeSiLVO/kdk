@@ -155,10 +155,25 @@ class Submission:
             self._bundled_roots = self._find_bundled()
         return self._bundled_roots
 
+    def repo_module(self, name: str) -> bool:
+        """True when the Kodi repo ships a module add-on with that import name."""
+        return name.lower() in MODULE_NAMES or name.lower() in {
+            i[len("script.module."):].lower().replace("-", "_")
+            for i in self.index.ids(self.release) if i.startswith("script.module.")}
+
+    def _bundles_module(self, name: str) -> bool:
+        """True for a repo module's name if well known, imported as such or in a module add-on."""
+        if name.lower() in MODULE_NAMES or not self.repo_module(name):
+            return name.lower() in MODULE_NAMES
+        imports = [n for tree in self.trees().values() for n in ast.walk(tree)
+                   if isinstance(n, ast.Import) or isinstance(n, ast.ImportFrom) and not n.level]
+        modules = [m for n in imports for m in ([n.module or ""] if isinstance(n, ast.ImportFrom)
+                                                else [alias.name for alias in n.names])]
+        # a module add-on need not import its own library
+        return self.module or any(m.split(".")[0] == name for m in modules)
+
     def _find_bundled(self) -> tuple[str, ...]:
         """Find package folders that hold a license, sit beside package metadata or are a module."""
-        names = MODULE_NAMES | {i[len("script.module."):].lower().replace("-", "_")
-                                for i in self.index.ids(self.release) if i.startswith("script.module.")}
         packages = sorted({rel.rsplit("/", 1)[0] for rel in self.files if rel.endswith("/__init__.py")})
         roots = []
         for package in packages:
@@ -167,7 +182,7 @@ class Submission:
             inside = [rel[len(package) + 1:] for rel in self.files if rel.startswith(package + "/")]
             beside = [d[len(prefix):] for d in self.dirs if d.startswith(prefix) and "/" not in d[len(prefix):]]
             meta = name.lower().replace("-", "_")
-            if (any("/" not in f and _LICENSE_FILE.match(f) for f in inside) or name.lower() in names
+            if (any("/" not in f and _LICENSE_FILE.match(f) for f in inside) or self._bundles_module(name)
                     or any(d.lower().replace("-", "_").startswith(meta) and d.endswith((".dist-info", ".egg-info"))
                            for d in beside)):
                 roots.append(package)
