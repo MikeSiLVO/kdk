@@ -9,7 +9,7 @@ from typing import cast
 from .submission import Submission
 
 # modules that re-export Kodi's own under the same names
-SHIMS = {"kodi_six"}
+SHIMS = {"kodi_six", "xbmcswift2"}
 PATH_RUN = re.compile(r"[\w.:/\\-]+")
 
 # Kodi methods whose result is an instance of another Kodi class

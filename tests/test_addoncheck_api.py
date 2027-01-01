@@ -386,6 +386,14 @@ class TestBuiltinPrefix(AddonCase):
                              (table.replace("LOGINFO", "LOGDEBUG"), written)):
             self.assertEqual(self.rules(code(body % (emit, "get_logger()") + levels), "api.log"), [], (levels, emit))
 
+    def test_kodi_modules_from_xbmcswift2(self):
+        """A Kodi module imported from xbmcswift2 is checked like a direct import."""
+        files = code("")
+        files["resources/lib/main.py"] = ("from xbmcswift2 import Plugin, xbmc\nplugin = Plugin()\n"
+                                          "xbmc.log('a', xbmc.LOGINFO)\nxbmc.translatePath('special://home')\n")
+        self.assertEqual(self.rules(files, "api."), ["api.log-info"])
+        self.assertEqual(self.rules(files, "py.translatepath"), ["py.translatepath"])
+
     def test_in_settings(self):
         """An action attribute and an action setting's data are checked."""
         files = {**clean_files(), "resources/settings.xml": (
