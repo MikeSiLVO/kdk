@@ -180,7 +180,7 @@ def _id_rows(sub: Submission, root) -> list[dict]:
         rows.append(finding("addon.id-format", sub.xml_path, root.sourceline, addon_id,
                             f"The id {addon_id} has uppercase letters or characters other than a-z, 0-9, '.', '_' and "
                             f"'-'"))
-    elif prefix and not addon_id.startswith(prefix):
+    elif prefix and not any(addon_id.startswith(ID_PREFIXES[p]) for p in points if p in ID_PREFIXES):
         rows.append(finding("addon.id-format", sub.xml_path, root.sourceline, addon_id,
                             f"The id {addon_id} does not start with {prefix}, the prefix the Kodi repo uses for a "
                             f"{points[0]} add-on"))

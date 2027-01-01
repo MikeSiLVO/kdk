@@ -125,6 +125,15 @@ class TestId(AddonCase):
         self.assertEqual(self.rules(clean_files("plugin.test"), "addon.id-format", folder="plugin.test"),
                          ["addon.id-format"])
 
+    def test_new_id_with_the_prefix_of_a_later_point(self):
+        """A new add-on that is a script first may be named for its service."""
+        self.write_index("omega")
+        files = clean_files("service.test")
+        files["addon.xml"] = files["addon.xml"].replace(
+            '  <extension point="xbmc.addon.metadata">',
+            '  <extension point="xbmc.service" library="service.py"/>\n  <extension point="xbmc.addon.metadata">')
+        self.assertEqual(self.rules(files, "addon.id-format", folder="service.test"), [])
+
     def test_update_keeps_its_id(self):
         """An id the branch already lists is never questioned."""
         self.write_index("omega", index_entry("plugin.test", "0.9.0"))
