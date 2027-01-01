@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import itertools
 import json
 import os
 import re
@@ -12,10 +13,11 @@ import xml.etree.ElementTree as StdET
 from lxml import etree as ET
 
 from ..libs.addon.addon import Addon
-from .access import last_name
+from .access import _guards, last_name
 from .fallbacks import replaced_fallback, translatepath_fallback
 from .names import Names, file_names
-from .origins import finder
+from .origins import finder, own_nodes
+from .practices import _enclosing, _function_of
 from .releases import display, lower
 from .rules import HINT, WARNING, finding
 from .submission import PARSER, Submission
@@ -23,6 +25,7 @@ from .wrappers import other_addon
 
 PREFIXED = re.compile(r"^\s*xbmc\.([a-z][\w.]*)", re.IGNORECASE)
 INSTALL = re.compile(r"^\s*(?:xbmc\.)?installaddon\(", re.IGNORECASE)
+LOG_NAME = re.compile(r"xbmc(\.LOG\w+)?")
 
 # names that raise on every branch the add-on checks cover, with what replaced them
 REMOVED = {
@@ -172,7 +175,7 @@ def check(sub: Submission) -> list[dict]:
                     rows.append(finding("py.result-discarded", sub.abs(rel), node.lineno, called,
                                         f"{called}() only returns a value, and this line discards it, so the "
                                         f"call has no effect"))
-        info = _info_logs(tree, names)
+        info = _info_logs(tree, names, parents)
         if info:
             logged[rel] = info
     return [r for r in rows if r["rule"] != "py.deprecated-doc"] + _first_uses(
@@ -193,13 +196,14 @@ def _info_row(sub: Submission, logged: dict[str, list[int]]) -> list[dict]:
                     f"add-ons to log at LOGDEBUG, which shows only with debug logging on", HINT)]
 
 
-def _info_logs(tree: ast.Module, names: Names) -> list[int]:
-    """Lines of xbmc.log calls at LOGINFO, and of LOGINFO defaults a function hands to xbmc.log."""
+def _info_logs(tree: ast.Module, names: Names, parents: dict) -> list[int]:
+    """Lines of LOGINFO xbmc.log calls not left to a debug test, and LOGINFO defaults they use."""
     lines = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and names.call(node) == "xbmc.log":
             level = _log_level(node)
-            if level is not None and names.qualify(level) == "xbmc.LOGINFO":
+            if level is not None and names.qualify(level) == "xbmc.LOGINFO" and \
+                    not _raised_by_test(node, level, names, parents):
                 lines.add(node.lineno)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             params = [a.arg for a in node.args.posonlyargs + node.args.args]
@@ -211,6 +215,23 @@ def _info_logs(tree: ast.Module, names: Names) -> list[int]:
                         names.qualify(defaults[level.id]) == "xbmc.LOGINFO":
                     lines.add(defaults[level.id].lineno)
     return sorted(lines)
+
+
+def _raised_by_test(call: ast.Call, level: ast.expr, names: Names, parents: dict) -> bool:
+    """True when the level is raised to LOGINFO only by a test of something like a debug setting."""
+    function = _function_of(call, parents)
+    if function is None or not isinstance(level, ast.Name):
+        return False
+    around = {parent for _, parent in _enclosing(call, parents)}
+    # a test of the level or another argument leaves it to the callers
+    given = {a.arg for a in ast.walk(function.args) if isinstance(a, ast.arg)} - {"self", "cls"} | {level.id}
+    raises = [n for n in own_nodes(function) if isinstance(n, ast.Assign) and names.qualify(n.value) == "xbmc.LOGINFO"
+              and any(isinstance(t, ast.Name) and t.id == level.id for t in n.targets)]
+    tests = [[test for child, parent in itertools.takewhile(lambda pair: pair[1] not in around, _enclosing(n, parents))
+              for test in _guards(child, parent)] for n in raises]
+    return bool(tests) and all(any(isinstance(n, ast.Name) and n.id not in given and
+                                   not LOG_NAME.fullmatch(names.qualify(n) or "")
+                                   for test in group for n in ast.walk(test)) for group in tests)
 
 
 def _log_level(node: ast.Call) -> ast.expr | None:

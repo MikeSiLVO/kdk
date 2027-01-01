@@ -242,6 +242,18 @@ class TestBuiltinPrefix(AddonCase):
                          [("main.py", 6, "hint")])
         self.assertIn("3 uses in resources/lib/main.py and resources/lib/other.py", rows[0]["message"])
 
+    def test_log_info_by_a_debug_setting(self):
+        """LOGINFO only with a debug setting on passes; by the level or an argument it does not."""
+        wrapper = ("VERBOSE = xbmcaddon.Addon().getSettingBool('debug')\nON = True\n"
+                   "def log(msg, level=xbmc.LOGDEBUG, force=False):\n    if ON:\n        {}\n"
+                   "        xbmc.log(msg, level)\n")
+        for raised in ("if level == xbmc.LOGDEBUG and VERBOSE:\n            level = xbmc.LOGINFO",
+                       "if VERBOSE:\n            if level < xbmc.LOGINFO:\n                level = xbmc.LOGINFO"):
+            self.assertEqual(self.rules(code(wrapper.format(raised)), "api.log"), [], raised)
+        for raised in ("if level == xbmc.LOGDEBUG:\n            level = xbmc.LOGINFO",
+                       "if force:\n            level = xbmc.LOGINFO", "level = xbmc.LOGINFO"):
+            self.assertEqual(self.rules(code(wrapper.format(raised)), "api.log"), ["api.log-info"], raised)
+
     def test_in_settings(self):
         """An action attribute and an action setting's data are checked."""
         files = {**clean_files(), "resources/settings.xml": (
