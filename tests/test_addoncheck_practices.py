@@ -136,6 +136,21 @@ class TestHabits(AddonCase):
         self.assertEqual([lines[r["line"] - 1].strip() for r in self.rows(code(body), "py.abort")],
                          ["m.waitForAbort(2)", "m.waitForAbort(3)", "m.waitForAbort(4)"])
 
+    def test_abort_check_kept_in_a_name(self):
+        """A name set from the check in the same turn passes; an old or replaced value warns."""
+        head = ("import xbmc\nm = xbmc.Monitor()\ndef why():\n    if m.abortRequested():\n        return 'monitor'\n"
+                "    return 'user' if done() else ''\ndef held():\n    stop = m.abortRequested()\n    return stop\n")
+        leave = "    if reason:\n        break\n    m.waitForAbort(1)\n"
+        seen = ["while busy():\n    reason = why()\n    log()\n" + leave, "while busy():\n    reason: str = why()\n" + leave,
+                "while busy():\n    reason = held()\n" + leave, "while busy():\n    reason = m.abortRequested()\n" + leave,
+                "while busy():\n    if (reason := why()):\n        break\n    m.waitForAbort(1)\n"]
+        missed = ["reason = why()\nwhile busy():\n" + leave, "reason = why()\nwhile not reason:\n    m.waitForAbort(1)\n",
+                  "while busy():\n    reason = why()\n    reason = other()\n" + leave,
+                  "while busy():\n    reason = why()\n    if quiet():\n        reason = ''\n" + leave,
+                  "while busy():\n    reason, count = why()\n" + leave, "while busy():\n    reason = other()\n" + leave]
+        self.assertEqual([len(self.rows(code(head + loop), "py.abort")) for loop in seen + missed],
+                         [0] * len(seen) + [1] * len(missed))
+
     def test_abort_check_passed_as_an_argument(self):
         """A closure passed under another name passes; another argument or an unfilled one warns."""
         body = ("import xbmc\nm = xbmc.Monitor()\ndef stopper(callback):\n    def stopped():\n"

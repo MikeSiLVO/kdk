@@ -5,7 +5,9 @@ from __future__ import annotations
 import ast
 
 from .access import last_name
+from .fallbacks import _before
 from .origins import finder, own_nodes
+from .plugin import _parents_of
 from .submission import Submission
 
 METHODS = ("waitForAbort", "abortRequested")
@@ -23,8 +25,10 @@ class Aborts:
         """True for Kodi's abort methods and the names the add-on binds them to."""
         return _method(func) or (isinstance(func, (ast.Name, ast.Attribute)) and last_name(func) in self.stops)
 
-    def truth(self, rel: str, expr: ast.AST) -> bool | None:
+    def truth(self, rel: str, expr: ast.AST | None) -> bool | None:
         """Truth of a condition once Kodi has asked to stop; None when no abort check decides it."""
+        if isinstance(expr, (ast.Name, ast.NamedExpr)):
+            return self.truth(rel, self._held(rel, expr))
         if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
             inner = self.truth(rel, expr.operand)
             return None if inner is None else not inner
@@ -37,6 +41,25 @@ class Aborts:
         if isinstance(expr.func, ast.Name) and expr.func.id == "bool" and len(expr.args) == 1:
             return self.truth(rel, expr.args[0])
         return self._called(rel, expr.func)
+
+    def _held(self, rel: str, name: ast.Name | ast.NamedExpr) -> ast.expr | None:
+        """Held value: a walrus's, or the last set before the if or return; None when unsure."""
+        if isinstance(name, ast.NamedExpr):
+            return name.value
+        parents = _parents_of(self.sub, rel)
+        node: ast.AST = name
+        while not isinstance(node, (ast.stmt, ast.Lambda)):
+            node = parents[node]
+        # a while tests the name again without rerunning what precedes it
+        earlier = _before(node, parents[node]) if isinstance(node, (ast.If, ast.Return)) else []
+        for statement in reversed(earlier):
+            stores = [n for n in ast.walk(statement) if isinstance(n, ast.Name) and n.id == name.id and
+                      not isinstance(n.ctx, ast.Load)]
+            if stores and isinstance(statement, (ast.Assign, ast.AnnAssign)) and parents[stores[0]] is statement:
+                return statement.value
+            if stores:
+                return None
+        return None
 
     def _called(self, rel: str, func: ast.AST) -> bool | None:
         """Truth of what calling the expression gives, when every function it may be agrees."""
