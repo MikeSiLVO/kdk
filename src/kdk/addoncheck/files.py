@@ -107,9 +107,9 @@ def _text_rows(sub: Submission, reported: set[str]) -> list[dict]:
 
 
 def _case_exempt(parts: list[str]) -> bool:
-    """True when README, COPYING or a license, or in skins, a language, git or dev folder."""
+    """True when README, NOTICE or a license, or in skins, a language, git or dev folder."""
     # a skin overrides a window by its file name, case included
-    return parts[-1].upper().startswith(("README", "COPYING")) or parts[:2] == ["resources", "skins"] or \
+    return parts[-1].upper().startswith(("README", "COPYING", "NOTICE")) or parts[:2] == ["resources", "skins"] or \
         any(p.upper().startswith(("LICENSE", "LICENCE")) for p in parts) or parts[0] == "language" or \
         parts[:2] == ["resources", "language"] or any(p in GIT_NAMES or p.lower() in DEV_FOLDERS for p in parts)
 

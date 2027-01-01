@@ -143,8 +143,8 @@ class TestNamesAndParsing(AddonCase):
                           ("resources/c.json", "hint")])
 
     def test_lowercase_names(self):
-        """Upper-case names give one row naming three; README, LICENSE.txt and skin windows pass."""
-        files = {**clean_files(), "README.md": "",
+        """Upper-case names give one row; README, NOTICE, LICENSE and skin windows pass."""
+        files = {**clean_files(), "README.md": "", "NOTICE.txt": "",
                  "resources/skins/Default/720p/script-test-DialogInfo.xml": '<?xml version="1.0"?>\n<x/>\n',
                  "resources/lib/Api.py": "", "resources/lib/Models/item.py": "", "resources/media/Logo.png": b"\x00",
                  "resources/media/Back.png": b"\x00"}
