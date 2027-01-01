@@ -21,7 +21,9 @@ MODULE_NAMES = {"requests", "urllib3", "chardet", "idna", "certifi", "six", "bs4
 DEV_FOLDERS = {"tests", "test", "__pycache__", ".idea", ".vscode", ".claude", ".ruff_cache", ".mypy_cache",
                ".pytest_cache", ".tox", "typings"}
 
-_LICENSE_FILE = re.compile(r"(?i)^(license|licence|copying)")
+# LICENSE-<other project>.txt covers code copied into the add-on's own files, not the folder
+_LICENSE_FILE = re.compile(r"(?i)^(licen[cs]es?|copying)([._-]?(mit|bsd|apache|[al]?gpl|mpl|psf|isc|lesser|v?\d))*"
+                           r"(\.(txt|md|rst|html))?$")
 _GIT_QUOTED = re.compile(r'^"(.*)"$')
 
 PARSER = ET.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, remove_comments=True)

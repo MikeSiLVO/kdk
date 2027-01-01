@@ -112,6 +112,19 @@ class TestReport(AddonCase):
                                 "resources/lib/own/__init__.py": ""})
         self.assertEqual(payload["bundled"], ["resources/lib/mine/", "resources/lib/six/"])
 
+    def test_bundled_by_a_license_file(self):
+        """A package's license marks it as bundled; a source file or another project's does not."""
+        files = {**clean_files(), "lib/__init__.py": "", "lib/main.py": "", "lib/vendor/__init__.py": "",
+                 "lib/vendor/LICENSES.md": "MIT", "lib/vendor/js2py/__init__.py": ""}
+        for name in ("license_proxy.py", "license_relay.py", "license.py", "LICENSE_MIT.py", "LICENSE-yt-dlp.txt",
+                     "LICENSE-mitmproxy.txt", "licensing.md"):
+            self.tmp_reset()
+            self.assertEqual(self.payload({**files, f"lib/{name}": ""})["bundled"], ["lib/vendor/"], name)
+        for name in ("LICENSE", "licence.txt", "LICENSE.rst", "COPYING", "COPYING3", "COPYING.LESSER", "LICENSE-MIT",
+                     "LICENSE.APACHE2", "LICENSE-Apache-2.0.txt", "LICENSE_GPLv3.md"):
+            self.tmp_reset()
+            self.assertEqual(self.payload({**files, f"lib/{name}": ""})["bundled"], ["lib/"], name)
+
     def test_compare_two_runs(self):
         """A fixed and a new finding between two add-on runs, with the add-on metadata on top."""
         base = self.payload({**clean_files(), "resources/bad.json": "{"})
