@@ -242,6 +242,21 @@ class TestBuiltinPrefix(AddonCase):
                          [("main.py", 6, "hint")])
         self.assertIn("3 uses in resources/lib/main.py and resources/lib/other.py", rows[0]["message"])
 
+    def test_log_info_passed_to_an_own_function(self):
+        """LOGINFO given to a wrapper counts from any file; a variable of another level passes."""
+        wrapper = ("VERBOSE = xbmcaddon.Addon().getSettingBool('debug')\n"
+                   "def log(msg, level=xbmc.LOGDEBUG):\n    if level == xbmc.LOGDEBUG and VERBOSE:\n"
+                   "        level = xbmc.LOGINFO\n    xbmc.log(msg, level)\n")
+        quiet = ("def warn(msg):\n    level = xbmc.LOGWARNING\n    log(msg, level)\n"
+                 "def pass_on(msg, level):\n    log(msg, level)\nlog('a')\nlog('b', xbmc.LOGERROR)\n")
+        self.assertEqual(self.rules(code(wrapper + quiet), "api.log"), [])
+        files = {**code(wrapper + quiet), "resources/lib/other.py": (
+            "import xbmc\nfrom xbmc import LOGINFO\nfrom resources.lib.main import log\nlog('a', xbmc.LOGINFO)\n"
+            "log('b', level=LOGINFO)\nlog('c', xbmc.LOGDEBUG)\n")}
+        rows = self.rows(files, "api.log")
+        self.assertEqual([(r["file"].rsplit("/", 1)[-1], r["line"]) for r in rows], [("other.py", 4)])
+        self.assertIn("2 uses in resources/lib/other.py;", rows[0]["message"])
+
     def test_log_info_by_a_debug_setting(self):
         """LOGINFO only with a debug setting on passes; by the level or an argument it does not."""
         wrapper = ("VERBOSE = xbmcaddon.Addon().getSettingBool('debug')\nON = True\n"

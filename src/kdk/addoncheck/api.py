@@ -16,7 +16,8 @@ from ..libs.addon.addon import Addon
 from .access import _guards, last_name
 from .fallbacks import replaced_fallback, translatepath_fallback
 from .names import Names, file_names
-from .origins import finder, own_nodes
+from .origins import _bindings, finder, own_nodes
+from .plugin import _parents_of
 from .practices import _enclosing, _function_of
 from .releases import display, lower
 from .rules import HINT, WARNING, finding
@@ -184,16 +185,37 @@ def check(sub: Submission) -> list[dict]:
 
 def _info_row(sub: Submission, logged: dict[str, list[int]]) -> list[dict]:
     """One row for the add-on's LOGINFO logging, at the first file's first use, naming files."""
-    if not logged:
+    used = {(rel, line) for rel, lines in logged.items() for line in lines} | _passed_info(sub)
+    if not used:
         return []
-    files = sorted(logged)
-    total = sum(len(lines) for lines in logged.values())
+    files = sorted({rel for rel, _ in used})
     listed = ", ".join(files[:3]) + f" and {len(files) - 3} more" if len(files) > 3 else \
         ", ".join(files[:-1]) + " and " + files[-1] if len(files) > 1 else files[0]
-    uses = f"{total} uses" if total > 1 else "1 use"
-    return [finding("api.log-info", sub.abs(files[0]), logged[files[0]][0], "xbmc.LOGINFO",
-                    f"xbmc.log at LOGINFO writes to every user's log, {uses} in {listed}; the Kodi repo asks "
-                    f"add-ons to log at LOGDEBUG, which shows only with debug logging on", HINT)]
+    uses = f"{len(used)} uses" if len(used) > 1 else "1 use"
+    rel, line = min(used)
+    return [finding("api.log-info", sub.abs(rel), line, "xbmc.LOGINFO",
+                    f"xbmc.log at LOGINFO writes to every user's log, even with debug logging off, {uses} in {listed}; "
+                    f"keep it for what a user needs to know, and log the rest at LOGDEBUG", HINT)]
+
+
+def _passed_info(sub: Submission) -> set[tuple[str, int]]:
+    """File and line of each LOGINFO passed to an own function that hands its level to xbmc.log."""
+    levels = [(rel, _log_level(node)) for rel, tree in sub.own_code().items() for node in ast.walk(tree)
+              if isinstance(node, ast.Call) and file_names(sub, rel).call(node) == "xbmc.log"]
+    # xbmc.log itself is taken for a call of an own function named log
+    direct = {id(level) for _, level in levels}
+    return {(file, arg.lineno) for rel, level in levels if level is not None
+            for file, arg in finder(sub).passed(rel, level)
+            if arg is not None and id(arg) not in direct and _is_info(sub, file, arg)}
+
+
+def _is_info(sub: Submission, rel: str, level: ast.expr) -> bool:
+    """True for LOGINFO or a name only ever set to it; a parameter is left to its callers."""
+    names = file_names(sub, rel)
+    scope = _function_of(level, _parents_of(sub, rel)) or sub.trees()[rel]
+    values = _bindings(scope, level.id) if isinstance(level, ast.Name) else []
+    return names.qualify(level) == "xbmc.LOGINFO" and values is not None and \
+        all(names.qualify(value) == "xbmc.LOGINFO" for value in values)
 
 
 def _info_logs(tree: ast.Module, names: Names, parents: dict) -> list[int]:
