@@ -4,6 +4,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      exclude: ["MikeSiLVO/workflows/*"]
     groups:
       actions:
         patterns: ["*"]
