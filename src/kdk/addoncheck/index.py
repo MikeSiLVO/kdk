@@ -40,6 +40,10 @@ class Index:
         """True when the branch's list was given and reads."""
         return self._load(branch) is not None
 
+    def given(self, branch: str) -> bool:
+        """True when the folder holds the branch's list, readable or not."""
+        return bool(self.folder) and os.path.isfile(os.path.join(self.folder, f"{branch}.xml.gz"))
+
     def own_copy(self, branch: str) -> bool | None:
         """Whether the branch has its own copy of the add-on, per copies.json; None when unknown."""
         if self._copies is None:

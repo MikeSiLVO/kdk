@@ -194,14 +194,21 @@ class TestConsumers(AddonCase):
                          ["deps.module-no-consumer"])
 
     def test_consumer_on_an_older_branch(self):
-        """An add-on on leia imports it."""
-        self.write_all_indexes(("leia", index_entry("plugin.x", "1.0.0", imports=["script.module.foo"])))
+        """An add-on on matrix imports it; one on leia, a Python 2 branch, does not count."""
+        user = index_entry("plugin.x", "1.0.0", imports=["script.module.foo"])
+        self.write_all_indexes(("matrix", user))
         self.assertEqual(self.rules(self.module(), "deps.module", folder="script.module.foo"), [])
+        self.write_all_indexes(("leia", user))
+        self.assertEqual(self.rules(self.module(), "deps.module", folder="script.module.foo"),
+                         ["deps.module-no-consumer"])
 
     def test_missing_branch_list_skips(self):
-        """With a branch list missing the rule cannot decide and stays quiet."""
+        """With a branch list missing the rule cannot decide, and one notice says so."""
         self.write_index("omega")
         self.assertEqual(self.rules(self.module(), "deps.module", folder="script.module.foo"), [])
+        notices = self.run_check(self.module(), folder="script.module.foo")["notices"]
+        self.assertEqual([n for n in notices if "matrix.xml.gz" in n], [])
+        self.assertEqual(len([n for n in notices if "deps.module-no-consumer was not checked" in n]), 1)
 
 
 if __name__ == "__main__":

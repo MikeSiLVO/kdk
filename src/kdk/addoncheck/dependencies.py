@@ -8,7 +8,7 @@ import re
 from . import versions
 from .api import _first_uses
 from .packaging.version import Version
-from .releases import BRANCHES, CORE, display
+from .releases import CORE, TARGETS, display
 from .rules import HINT, WARNING, finding
 from .submission import Submission
 
@@ -175,16 +175,24 @@ def _module_rows(sub: Submission, node, addon: str, version: str | None) -> list
 
 
 def _consumer_rows(sub: Submission, root) -> list[dict]:
-    """A module nothing imports on this or an older branch, nor a newer one holding it unchanged."""
+    """A module no add-on from Matrix on imports; a notice instead when the folder lacks a list."""
     addon_id = sub.addon_id
-    if not addon_id.startswith("script.module.") or not all(sub.index.has(b) for b in BRANCHES):
+    if not addon_id.startswith("script.module.") or not sub.index.folder:
         return []
-    target = BRANCHES.index(sub.release)
+    # add-ons on the branches before these run on Python 2 and cannot use the module
+    if not all(sub.index.given(b) for b in TARGETS):
+        sub.notices.append(f"The index folder does not hold every add-on list from {display(TARGETS[0])} on, so "
+                           f"deps.module-no-consumer was not checked")
+        return []
+    if not all(sub.index.has(b) for b in TARGETS):
+        return []
+    target = TARGETS.index(sub.release)
     consumers: set[tuple[str, str]] = set()
-    for branch in BRANCHES[:target]:
+    for branch in TARGETS[:target]:
         consumers |= sub.index.dependents(branch, addon_id)
     held = None
-    for branch in BRANCHES[target:]:
+    # on a newer branch with another version, the users are that version's
+    for branch in TARGETS[target:]:
         found = sub.index.highest(branch, addon_id)
         if found and held and found != held:
             break
@@ -193,5 +201,5 @@ def _consumer_rows(sub: Submission, root) -> list[dict]:
     if consumers:
         return []
     return [finding("deps.module-no-consumer", sub.xml_path, root.sourceline, addon_id,
-                    f"No add-on in the Kodi repo imports {addon_id}; a module is accepted for the add-ons that "
-                    f"use it")]
+                    f"No add-on in the Kodi repo for {display(TARGETS[0])} or newer imports {addon_id}; a module is "
+                    f"accepted for the add-ons that use it")]
