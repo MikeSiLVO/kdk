@@ -148,9 +148,14 @@ class Origins:
         if node.id not in params + [a.arg for a in function.args.kwonlyargs]:
             return []
         index = params.index(node.id) - (params[0] in ("self", "cls")) if node.id in params else len(params)
-        return [(file, argument(call, index, node.id)) for file, tree in self.sub.own_code().items()
-                for call in ast.walk(tree) if isinstance(call, ast.Call) and last_name(call.func) == function.name
-                and self.function(file, call.func) in (None, (rel, function))]
+        return [(file, argument(call, index, node.id)) for file, call in self.calls(rel, function)]
+
+    def calls(self, rel: str, function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[tuple[str, ast.Call]]:
+        """File and node of each own call that may run the function, Kodi's own of that name out."""
+        return [(file, call) for file, tree in self.sub.own_code().items() for call in ast.walk(tree)
+                if isinstance(call, ast.Call) and last_name(call.func) == function.name and
+                self.function(file, call.func) in (None, (rel, function)) and
+                not (file_names(self.sub, file).call(call) or "").startswith("xbmc")]
 
     def function(self, rel: str, func: ast.AST) -> tuple[str, ast.AST] | None:
         """File and definition of the own function an expression names, else None."""

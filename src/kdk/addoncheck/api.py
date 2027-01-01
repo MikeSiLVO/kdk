@@ -4,21 +4,21 @@ from __future__ import annotations
 
 import ast
 import functools
-import itertools
 import json
 import os
 import re
 import xml.etree.ElementTree as StdET
+from typing import cast
 
 from lxml import etree as ET
 
 from ..libs.addon.addon import Addon
-from .access import _guards, last_name
-from .fallbacks import replaced_fallback, translatepath_fallback
+from .access import last_name
+from .fallbacks import _before, replaced_fallback, translatepath_fallback
 from .names import Names, file_names
 from .origins import _bindings, finder, own_nodes
 from .plugin import _parents_of
-from .practices import _enclosing, _function_of
+from .practices import _function_of
 from .releases import display, lower
 from .rules import HINT, WARNING, finding
 from .submission import PARSER, Submission
@@ -26,7 +26,10 @@ from .wrappers import other_addon
 
 PREFIXED = re.compile(r"^\s*xbmc\.([a-z][\w.]*)", re.IGNORECASE)
 INSTALL = re.compile(r"^\s*(?:xbmc\.)?installaddon\(", re.IGNORECASE)
-LOG_NAME = re.compile(r"xbmc(\.LOG\w+)?")
+DEBUG_SWITCH = re.compile(r"debug|verbose", re.IGNORECASE)
+# not a login, logo, logout, dialog, catalog or blog
+LOG_SETTING = re.compile(r"(?<!dia)(?<!cata)(?<!b)log(?!in|o|ic)", re.IGNORECASE)
+OFF = {"", "0", "false", "off"}
 
 # names that raise on every branch the add-on checks cover, with what replaced them
 REMOVED = {
@@ -149,7 +152,7 @@ def _annotation_strings(tree: ast.Module) -> set[int]:
 
 def check(sub: Submission) -> list[dict]:
     """Issue rows for the Kodi API use in the add-on's own Python and its settings actions."""
-    rows, logged = _settings_prefix_rows(sub), {}
+    rows = _settings_prefix_rows(sub)
     for rel, tree in sub.own_code().items():
         names = file_names(sub, rel)
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
@@ -176,16 +179,13 @@ def check(sub: Submission) -> list[dict]:
                     rows.append(finding("py.result-discarded", sub.abs(rel), node.lineno, called,
                                         f"{called}() only returns a value, and this line discards it, so the "
                                         f"call has no effect"))
-        info = _info_logs(tree, names, parents)
-        if info:
-            logged[rel] = info
     return [r for r in rows if r["rule"] != "py.deprecated-doc"] + _first_uses(
-        [r for r in rows if r["rule"] == "py.deprecated-doc"]) + _info_row(sub, logged)
+        [r for r in rows if r["rule"] == "py.deprecated-doc"]) + _info_row(sub)
 
 
-def _info_row(sub: Submission, logged: dict[str, list[int]]) -> list[dict]:
+def _info_row(sub: Submission) -> list[dict]:
     """One row for the add-on's LOGINFO logging, at the first file's first use, naming files."""
-    used = {(rel, line) for rel, lines in logged.items() for line in lines} | _passed_info(sub)
+    used = _info_uses(sub)
     if not used:
         return []
     files = sorted({rel for rel, _ in used})
@@ -198,62 +198,191 @@ def _info_row(sub: Submission, logged: dict[str, list[int]]) -> list[dict]:
                     f"keep it for what a user needs to know, and log the rest at LOGDEBUG", HINT)]
 
 
-def _passed_info(sub: Submission) -> set[tuple[str, int]]:
-    """File and line of each LOGINFO passed to an own function that hands its level to xbmc.log."""
-    levels = [(rel, _log_level(node)) for rel, tree in sub.own_code().items() for node in ast.walk(tree)
-              if isinstance(node, ast.Call) and file_names(sub, rel).call(node) == "xbmc.log"]
-    # xbmc.log itself is taken for a call of an own function named log
-    direct = {id(level) for _, level in levels}
-    return {(file, arg.lineno) for rel, level in levels if level is not None
-            for file, arg in finder(sub).passed(rel, level)
-            if arg is not None and id(arg) not in direct and _is_info(sub, file, arg)}
+def _info_uses(sub: Submission) -> set[tuple[str, int]]:
+    """File and line of each use that logs at LOGINFO without a debug switch on."""
+    queue = [(rel, level, node.lineno) for rel, tree in sub.own_code().items()
+             for node in _log_calls(tree, file_names(sub, rel)) if (level := _log_level(node)) is not None]
+    used, seen = _logger_uses(sub), {id(level) for _, level, _ in queue}
+    for rel, level, line in queue:
+        for source in _level_sources(sub, rel, level, set()):
+            if _parameter_of(sub, rel, source) is None:
+                used |= {(rel, line)} if _is_info(sub, rel, source) else set()
+                continue
+            given = [(file, value, value.lineno) for file, value in _given(sub, rel, source) if id(value) not in seen]
+            queue += given
+            seen |= {id(value) for _, value, _ in given}
+    return used
+
+
+def _logger_uses(sub: Submission) -> set[tuple[str, int]]:
+    """File and line of each info call on a Python logger that logs at LOGINFO with debug off."""
+    code = [(rel, node) for rel, tree in sub.own_code().items() for node in ast.walk(tree)]
+    if not any(_writes_records(sub, rel, node) for rel, node in code) or \
+            not any(_maps_info(sub, rel, node) for rel, node in code):
+        return set()
+    return {(rel, node.lineno) for rel, node in code if isinstance(node, ast.Call) and
+            isinstance(node.func, ast.Attribute) and node.func.attr == "info" and
+            any(last_name(made).lower() in ("logging", "getlogger", "get_logger")
+                for made in (node.func.value, *finder(sub).bindings(rel, node.func.value))) and
+            not _debug_only(sub, rel, node)}
+
+
+def _writes_records(sub: Submission, rel: str, node: ast.AST) -> bool:
+    """True for a logging handler that picks xbmc.log's level itself, with no debug switch on."""
+    if not isinstance(node, ast.ClassDef) or not any("Handler" in ast.unparse(base) for base in node.bases):
+        return False
+    names = file_names(sub, rel)
+    levels = [(call, _log_level(call)) for call in _log_calls(node, names)]
+    return any(level is not None and not (names.qualify(level) or "").startswith("xbmc.") and
+               not _debug_only(sub, rel, call) for call, level in levels)
+
+
+def _maps_info(sub: Submission, rel: str, node: ast.AST) -> bool:
+    """True for a dict or an if that gives Python's INFO level LOGINFO."""
+    pairs: list[tuple[ast.expr, ast.expr]] = []
+    if isinstance(node, ast.Dict):
+        pairs = [(key, value) for key, value in zip(node.keys, node.values) if key is not None]
+    elif isinstance(node, ast.If):
+        pairs = [(node.test, n.value) for n in node.body if isinstance(n, (ast.Assign, ast.Return)) and n.value]
+    names = file_names(sub, rel)
+    return any(_is_info(sub, rel, source) for test, value in pairs
+               if any(names.qualify(n) == "logging.INFO" for n in ast.walk(test) if isinstance(n, (ast.Name, ast.Attribute)))
+               for source in _level_sources(sub, rel, value, set()))
+
+
+def _log_calls(tree: ast.AST, names: Names) -> list[ast.Call]:
+    """Calls of xbmc.log in a file or class, also by an attribute holding it."""
+    nodes = list(ast.walk(tree))
+    holding = {ast.unparse(target) for n in nodes if isinstance(n, ast.Assign) and names.qualify(n.value) == "xbmc.log"
+               for target in n.targets if isinstance(target, ast.Attribute)}
+    return [n for n in nodes if isinstance(n, ast.Call) and
+            (names.call(n) == "xbmc.log" or holding and ast.unparse(n.func) in holding)]
 
 
 def _is_info(sub: Submission, rel: str, level: ast.expr) -> bool:
-    """True for LOGINFO or a name only ever set to it; a parameter is left to its callers."""
-    names = file_names(sub, rel)
-    scope = _function_of(level, _parents_of(sub, rel)) or sub.trees()[rel]
-    values = _bindings(scope, level.id) if isinstance(level, ast.Name) else []
-    return names.qualify(level) == "xbmc.LOGINFO" and values is not None and \
-        all(names.qualify(value) == "xbmc.LOGINFO" for value in values)
+    """True for xbmc.LOGINFO, by any name the file imports it under, or its number."""
+    number = isinstance(level, ast.Constant) and type(level.value) is int and level.value == 1
+    return number or file_names(sub, rel).qualify(level) == "xbmc.LOGINFO"
 
 
-def _info_logs(tree: ast.Module, names: Names, parents: dict) -> list[int]:
-    """Lines of LOGINFO xbmc.log calls not left to a debug test, and LOGINFO defaults they use."""
-    lines = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and names.call(node) == "xbmc.log":
-            level = _log_level(node)
-            if level is not None and names.qualify(level) == "xbmc.LOGINFO" and \
-                    not _raised_by_test(node, level, names, parents):
-                lines.add(node.lineno)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            params = [a.arg for a in node.args.posonlyargs + node.args.args]
-            defaults = dict(zip(params[len(params) - len(node.args.defaults):], node.args.defaults))
-            defaults.update({a.arg: d for a, d in zip(node.args.kwonlyargs, node.args.kw_defaults) if d is not None})
-            for call in ast.walk(node):
-                level = _log_level(call) if isinstance(call, ast.Call) and names.call(call) == "xbmc.log" else None
-                if isinstance(level, ast.Name) and level.id in defaults and \
-                        names.qualify(defaults[level.id]) == "xbmc.LOGINFO":
-                    lines.add(defaults[level.id].lineno)
-    return sorted(lines)
+def _level_sources(sub: Submission, rel: str, level: ast.expr, seen: set[int]) -> list[ast.expr]:
+    """What a level may come from with debug off, by names, either-or values and own returns."""
+    if id(level) in seen or _debug_only(sub, rel, level):
+        return []
+    seen.add(id(level))
+    function = _parameter_of(sub, rel, level)
+    made = finder(sub).function(rel, level.func) if isinstance(level, ast.Call) else None
+    if isinstance(level, ast.IfExp):
+        parts = [level.body, level.orelse]
+    elif isinstance(level, ast.BoolOp):
+        parts = level.values
+    elif function is not None:
+        parts = [n.value for n in own_nodes(function) if isinstance(n, ast.Assign) and isinstance(level, ast.Name)
+                 and any(isinstance(t, ast.Name) and t.id == level.id for t in n.targets)]
+    elif made is not None and made[0] == rel:
+        parts = [n.value for n in own_nodes(made[1]) if isinstance(n, ast.Return) and n.value]
+    else:
+        parts = finder(sub).bindings(rel, level)
+    found = [source for part in parts for source in _level_sources(sub, rel, part, seen)]
+    return [*found, level] if function is not None or not parts else found
 
 
-def _raised_by_test(call: ast.Call, level: ast.expr, names: Names, parents: dict) -> bool:
-    """True when the level is raised to LOGINFO only by a test of something like a debug setting."""
-    function = _function_of(call, parents)
-    if function is None or not isinstance(level, ast.Name):
+def _parameter_of(sub: Submission, rel: str, node: ast.expr) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    """The function around a name that takes it as a parameter, else None."""
+    if not isinstance(node, ast.Name):
+        return None
+    function = _function_of(node, _parents_of(sub, rel))
+    return function if function is not None and _bindings(function, node.id) is None else None
+
+
+def _given(sub: Submission, rel: str, name: ast.expr) -> list[tuple[str, ast.expr]]:
+    """File and value calls give a parameter, and default if uncalled or skipped with debug off."""
+    function = _parameter_of(sub, rel, name)
+    if function is None or not isinstance(name, ast.Name):
+        return []
+    args = function.args
+    params = [a.arg for a in args.posonlyargs + args.args]
+    defaults = dict(zip(params[len(params) - len(args.defaults):], args.defaults))
+    defaults.update({a.arg: d for a, d in zip(args.kwonlyargs, args.kw_defaults) if d is not None})
+    calls, passed = finder(sub).calls(rel, function), finder(sub).passed(rel, name)
+    left_out = not calls or any(arg is None and not _debug_only(sub, file, call)
+                                for (file, call), (_, arg) in zip(calls, passed))
+    default = defaults.get(name.id) if left_out else None
+    return ([(rel, default)] if default is not None else []) + [(file, arg) for file, arg in passed if arg is not None]
+
+
+def _debug_only(sub: Submission, rel: str, node: ast.AST) -> bool:
+    """True when the node runs only with a debug switch on, by an if around or a return before."""
+    parents = _parents_of(sub, rel)
+    while node in parents and not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        parent = parents[node]
+        inside = isinstance(parent, ast.If) and node in parent.body or \
+            isinstance(parent, ast.IfExp) and node is parent.body
+        left = [s.test.operand for s in _before(node, parent) if isinstance(s, ast.If) and
+                isinstance(s.body[-1], ast.Return) and isinstance(s.test, ast.UnaryOp) and
+                isinstance(s.test.op, ast.Not)]
+        if any(_needs_debug(sub, rel, test) for test in ([parent.test] if inside else []) + left):
+            return True
+        node = parent
+    return False
+
+
+def _needs_debug(sub: Submission, rel: str, test: ast.expr) -> bool:
+    """True when the condition holds only with a debug switch on."""
+    if isinstance(test, ast.BoolOp):
+        needs = [_needs_debug(sub, rel, value) for value in test.values]
+        return any(needs) if isinstance(test.op, ast.And) else all(needs)
+    if not isinstance(test, ast.Compare):
+        return _debug_switch(sub, rel, test)
+    against = test.comparators[0]
+    if len(test.ops) > 1 or not isinstance(against, ast.Constant) or against.value is None:
         return False
-    around = {parent for _, parent in _enclosing(call, parents)}
-    # a test of the level or another argument leaves it to the callers
-    given = {a.arg for a in ast.walk(function.args) if isinstance(a, ast.arg)} - {"self", "cls"} | {level.id}
-    raises = [n for n in own_nodes(function) if isinstance(n, ast.Assign) and names.qualify(n.value) == "xbmc.LOGINFO"
-              and any(isinstance(t, ast.Name) and t.id == level.id for t in n.targets)]
-    tests = [[test for child, parent in itertools.takewhile(lambda pair: pair[1] not in around, _enclosing(n, parents))
-              for test in _guards(child, parent)] for n in raises]
-    return bool(tests) and all(any(isinstance(n, ast.Name) and n.id not in given and
-                                   not LOG_NAME.fullmatch(names.qualify(n) or "")
-                                   for test in group for n in ast.walk(test)) for group in tests)
+    on = (ast.NotEq, ast.IsNot, ast.Gt) if str(against.value).lower() in OFF else (ast.Eq, ast.Is, ast.Gt, ast.GtE)
+    return isinstance(test.ops[0], on) and _debug_switch(sub, rel, test.left)
+
+
+def _debug_switch(sub: Submission, rel: str, expr: ast.expr) -> bool:
+    """True for a switch named for debug output, an off-by-default log setting, or one never on."""
+    if not isinstance(expr, (ast.Name, ast.Attribute, ast.Call)):
+        return False
+    values = finder(sub).bindings(rel, expr)
+    texts = {n.value for e in (expr, *values) if isinstance(e, ast.Call) for n in ast.walk(e)
+             if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    if DEBUG_SWITCH.search(ast.unparse(expr)) or (texts | {last_name(expr)}) & _log_settings(sub):
+        return True
+    return isinstance(expr, ast.Name) and _never_on(sub, rel, expr, values)
+
+
+def _never_on(sub: Submission, rel: str, name: ast.Name, values: list[ast.expr]) -> bool:
+    """True for a name only ever set to False or the like, a parameter by every own call."""
+    known = cast("dict[int, bool]", sub.shared.setdefault("never_on", {}))
+    if id(name) in known:
+        return known[id(name)]
+    # a function that calls itself asks again
+    known[id(name)] = False
+    # a global statement may set the name in another function
+    sets = [n for n in ast.walk(sub.trees()[rel]) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+            and n.id == name.id]
+    if len(sets) != len(values) or file_names(sub, rel).qualify(name) is not None:
+        return False
+    if finder(sub).passed(rel, name):
+        values = [value for _, value in _given(sub, rel, name)]
+    known[id(name)] = bool(values) and all(isinstance(v, ast.Constant) and not v.value for v in values)
+    return known[id(name)]
+
+
+def _log_settings(sub: Submission) -> frozenset[str]:
+    """Ids of the add-on's settings named for logging that are off by default, read once per run."""
+    if "log_settings" not in sub.shared:
+        rel, found = "resources/settings.xml", []
+        try:
+            found = list(ET.parse(sub.abs(rel), PARSER).getroot().iter("setting")) if rel in sub.files else []
+        except (OSError, ET.XMLSyntaxError):
+            pass
+        sub.shared["log_settings"] = frozenset(
+            node.get("id") or "" for node in found if LOG_SETTING.search(node.get("id") or "") and
+            (node.get("default") or node.findtext("default") or "").strip().lower() in OFF)
+    return cast("frozenset[str]", sub.shared["log_settings"])
 
 
 def _log_level(node: ast.Call) -> ast.expr | None:

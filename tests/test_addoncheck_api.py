@@ -269,6 +269,123 @@ class TestBuiltinPrefix(AddonCase):
                        "if force:\n            level = xbmc.LOGINFO", "level = xbmc.LOGINFO"):
             self.assertEqual(self.rules(code(wrapper.format(raised)), "api.log"), ["api.log-info"], raised)
 
+    def test_log_info_behind_a_debug_switch(self):
+        """LOGINFO that needs a debug switch on passes; its else branch or another test does not."""
+        start = "ADDON = xbmcaddon.Addon()\nDEBUG = ADDON.getSettingBool('debug')\nlevel = 1\n"
+        wrapper = "def log(msg, level=xbmc.LOGDEBUG):\n    xbmc.log(msg, level)\n"
+        for quiet in ("if DEBUG:\n    xbmc.log('a', xbmc.LOGINFO)\n",
+                      "if level == 2 and ADDON.getSetting('debug') == 'true':\n    xbmc.log('a', xbmc.LOGINFO)\n",
+                      "def log(msg):\n    if not DEBUG:\n        return\n    xbmc.log(msg, xbmc.LOGINFO)\n",
+                      "def log(msg, level=xbmc.LOGINFO):\n    if DEBUG:\n        xbmc.log(msg, level)\n"
+                      "log('a', xbmc.LOGINFO)\n",
+                      wrapper + "if DEBUG:\n    log('a', xbmc.LOGINFO)\n"):
+            self.assertEqual(self.rules(code(start + quiet), "api.log"), [], quiet)
+        for loud in ("if DEBUG:\n    pass\nelse:\n    xbmc.log('a', xbmc.LOGINFO)\n",
+                     "if level == 2 or DEBUG:\n    xbmc.log('a', xbmc.LOGINFO)\n",
+                     "if not DEBUG:\n    xbmc.log('a', xbmc.LOGINFO)\n",
+                     "if level == xbmc.LOGDEBUG:\n    xbmc.log('a', xbmc.LOGINFO)\n",
+                     wrapper + "if level:\n    log('a', xbmc.LOGINFO)\n"):
+            self.assertEqual(self.rules(code(start + loud), "api.log"), ["api.log-info"], loud)
+
+    def test_log_info_behind_a_log_setting(self):
+        """LOGINFO behind a log setting off by default passes; one on or for login does not."""
+        text = "def note(msg, {0}):\n    if {0} {1}:\n        xbmc.log(msg, xbmc.LOGINFO)\n"
+        settings = ('<?xml version="1.0"?>\n<settings version="1"><section id="script.test"><category id="a" '
+                    'label="32000"><group id="1"><setting id="{}" type="string" label="32000"><default>{}</default>'
+                    '</setting></group></category></section></settings>\n')
+        for name, default, test, expected in (
+                ("extralog", "false", "== 'true'", []), ("extralog", "0", ">= 1", []), ("extralog", "0", "!= 0", []),
+                ("extralog", "true", "== 'true'", ["api.log-info"]), ("extralog", "0", "== 0", ["api.log-info"]),
+                ("autologin", "false", "== 'true'", ["api.log-info"])):
+            files = {**code(text.format(name, test)), "resources/settings.xml": settings.format(name, default)}
+            self.assertEqual(self.rules(files, "api.log"), expected, (name, default, test))
+        read = {**code("MORE = xbmcaddon.Addon().getSettingBool('extralog')\n"
+                       "if MORE:\n    xbmc.log('a', xbmc.LOGINFO)\n"),
+                "resources/settings.xml": settings.format("extralog", "false")}
+        self.assertEqual(self.rules(read, "api.log"), [])
+
+    def test_log_info_behind_a_fixed_switch(self):
+        """LOGINFO behind a name only ever False passes, one set again or also imported does not."""
+        use = "def log(msg):\n    if EXTRA:\n        xbmc.log(msg, xbmc.LOGINFO)\n"
+        self.assertEqual(self.rules(code("EXTRA = False\n" + use), "api.log"), [])
+        again = "def start():\n    global EXTRA\n    EXTRA = True\n"
+        caught = "try:\n    import xbmc as EXTRA\nexcept ImportError:\n    EXTRA = None\n"
+        for loud in ("EXTRA = True\n" + use, "EXTRA = False\n" + again + use, caught + use):
+            self.assertEqual(self.rules(code(loud), "api.log"), ["api.log-info"], loud)
+
+    def test_log_info_through_several_functions(self):
+        """LOGINFO counts where it is passed in, however many own functions it goes through."""
+        logger = ("import xbmc\nclass Logger:\n    def log(self, lines, level=''):\n        if not level:\n"
+                  "            level = xbmc.LOGDEBUG\n        for line in lines:\n            self._put(line, level)\n"
+                  "    def _put(self, line, level):\n        xbmc.log(line, level)\n")
+        main = ("from resources.lib.logger import Logger\nLW = Logger()\nLW.log(['a'], xbmc.LOGINFO)\n"
+                "LW.log(['b'])\nLW.log(['c'], xbmc.LOGERROR)\nLW.log(['d'], xbmc.LOGINFO)\n")
+        rows = self.rows({**code(main), "resources/lib/logger.py": logger}, "api.log")
+        self.assertIn(" 2 uses in resources/lib/main.py;", rows[0]["message"])
+        self.assertEqual(self.rules({**code("import xbmc\n"), "resources/lib/logger.py": logger}, "api.log"), [])
+
+    def test_log_info_level_shapes(self):
+        """LOGINFO is found in either-or levels, names set by branches and other names of xbmc."""
+        for text in ("xbmc.log('a', xbmc.LOGERROR if ADDON else xbmc.LOGINFO)\n",
+                     "def log(msg, level=None):\n    xbmc.log(msg, level or xbmc.LOGINFO)\n",
+                     "def log(msg, kind):\n    if kind == 1:\n        level = xbmc.LOGERROR\n    else:\n"
+                     "        level = xbmc.LOGINFO\n    xbmc.log(msg, level)\n",
+                     "class Log:\n    def __init__(self):\n        self._log = xbmc.log\n"
+                     "    def info(self, msg):\n        self._log(msg, xbmc.LOGINFO)\n"):
+            self.assertEqual(self.rules(code("ADDON = xbmcaddon.Addon()\n" + text), "api.log"), ["api.log-info"], text)
+        for quiet in ("xbmc.log('a', xbmc.LOGINFO if DEBUG else xbmc.LOGDEBUG)\n",
+                      "def log(msg, level):\n    xbmc.log(msg, level)\n"
+                      "def other():\n    level = xbmc.LOGINFO\n    return level\n"):
+            self.assertEqual(self.rules(code("DEBUG = xbmcaddon.Addon().getSettingBool('debug')\n" + quiet),
+                                        "api.log"), [], quiet)
+
+    def test_log_info_default_nobody_uses(self):
+        """A LOGINFO default counts once a call outside a debug switch leaves the level out."""
+        wrapper = ("DEBUG = xbmcaddon.Addon().getSettingBool('debug')\n"
+                   "def log(msg, level=xbmc.LOGINFO):\n    xbmc.log(msg, level)\nlog('a', xbmc.LOGERROR)\n")
+        for quiet in ("", "if DEBUG:\n    log('b')\n"):
+            self.assertEqual(self.rules(code(wrapper + quiet), "api.log"), [], quiet)
+        self.assertEqual([r["line"] for r in self.rows(code(wrapper + "log('b')\n"), "api.log")], [7])
+
+    def test_log_info_by_a_parameter_never_on(self):
+        """LOGINFO a parameter asks for counts once a call turns it on, by a variable too."""
+        wrapper = ("def log(msg, level=xbmc.LOGDEBUG, force=False):\n    if force:\n        level = xbmc.LOGINFO\n"
+                   "    xbmc.log(msg, level)\n{}log('a')\n")
+        for quiet in ("", "log('b', force=False)\n", "def again(force=False):\n    if force:\n        again(force=force)\n"):
+            self.assertEqual(self.rules(code(wrapper.format(quiet)), "api.log"), [], quiet)
+        for loud in ("log('b', force=True)\n", "def other(force):\n    log('b', force=force)\n"):
+            self.assertEqual(self.rules(code(wrapper.format(loud)), "api.log"), ["api.log-info"], loud)
+
+    def test_log_info_by_number_or_own_function(self):
+        """A level given as 1 or returned by an own function counts; another number does not."""
+        wrapper = "def log(msg, level=0):\n    xbmc.log(msg, level)\n"
+        picked = ("def level_for(kind):\n    if kind == 'note':\n        return {}\n    return xbmc.LOGDEBUG\n"
+                  "xbmc.log('a', level_for('note'))\n")
+        for loud in (wrapper + "log('a', 1)\n", picked.format("xbmc.LOGINFO")):
+            self.assertEqual(self.rules(code(loud), "api.log"), ["api.log-info"], loud)
+        for quiet in (wrapper + "log('a', 2)\nlog('b', True)\n", picked.format("xbmc.LOGERROR")):
+            self.assertEqual(self.rules(code(quiet), "api.log"), [], quiet)
+
+    def test_log_info_by_a_python_logger(self):
+        """Calls of logger.info count when an own handler writes those records at LOGINFO."""
+        body = ("import logging\nDEBUG = xbmcaddon.Addon().getSettingBool('debug')\n"
+                "def get_logger():\n    return logging.getLogger()\n"
+                "class Handler(logging.Handler):\n    def emit(self, record):\n        %s\n"
+                "logger = %s\nlogger.info('a')\nlogger.debug('b')\nif DEBUG:\n    logger.info('c')\n")
+        table = "LEVELS = {logging.ERROR: xbmc.LOGERROR, logging.INFO: xbmc.LOGINFO}\n"
+        chain = ("def level_for(number):\n    if number >= logging.INFO:\n        return xbmc.LOGINFO\n"
+                 "    return xbmc.LOGDEBUG\n")
+        written = "xbmc.log(record.msg, LEVELS[record.levelno])"
+        for levels, emit, made, uses in (
+                (table, written, "logging.getLogger(__name__)", " 1 use in "), (table, written, "get_logger()", " 1 use in "),
+                (chain, "xbmc.log(record.msg, level_for(record.levelno))", "get_logger()", " 2 uses in ")):
+            rows = self.rows(code(body % (emit, made) + levels), "api.log")
+            self.assertEqual([r["severity"] for r in rows], ["hint"], (emit, made))
+            self.assertIn(uses, rows[0]["message"])
+        for levels, emit in ((table, "xbmc.log(record.msg, xbmc.LOGDEBUG)"), (table, "if DEBUG:\n            " + written),
+                             (table.replace("LOGINFO", "LOGDEBUG"), written)):
+            self.assertEqual(self.rules(code(body % (emit, "get_logger()") + levels), "api.log"), [], (levels, emit))
+
     def test_in_settings(self):
         """An action attribute and an action setting's data are checked."""
         files = {**clean_files(), "resources/settings.xml": (
