@@ -40,7 +40,7 @@ RULES = {
     "addon.service-start": (ERROR, "A start attribute on xbmc.service, which the Kodi repo's schema refuses."),
     "addon.lang-en-gb": (ERROR, "Translated metadata with no en_GB variant; a warning for a single variant in "
                                 "another language."),
-    "addon.lang-format": (WARNING, "A metadata lang value that is not ll_CC, such as de."),
+    "addon.lang-format": (WARNING, "A metadata lang value with no country code, such as de, where Kodi's has one."),
     "addon.language-code": (WARNING, "A <language> code with a country, such as en_GB, where the language alone "
                                      "covers every country."),
     "addon.news-missing": (WARNING, "No <news>, so users browsing the repo see no changes."),

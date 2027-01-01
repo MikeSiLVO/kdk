@@ -24,6 +24,8 @@ VERSION_STYLE = re.compile(r"^\d+\.\d+\.\d+([+~][0-9A-Za-z.]+)?$")
 ID_CHARS = re.compile(r"^[a-z0-9._-]+$")
 LANG_CODE = re.compile(r"^[a-z]{2,3}_[A-Z]{2}(@\S+)?$")
 SCHEMA_LANG = re.compile(r"^[a-z]{2,3}(_[A-Z]{2}(@\S+)?)?$")
+# Kodi's languages without a country, and the one code it turns into nb_NO
+BARE_LANGS = {"eo", "fil", "mi", "szl", "no"}
 
 # schema base name per point; the file is the newest <branch>_<base> at or below the target
 VALID_POINTS = {
@@ -346,7 +348,7 @@ def _language_code_rows(sub: Submission, meta) -> list[dict]:
 
 
 def _language_rows(sub: Submission, meta) -> list[dict]:
-    """Translated text without an en_GB variant, and non-ll_CC lang values beside other variants."""
+    """Translated text without an en_GB variant, or beside others with its country code missing."""
     rows = []
     for tag in TEXT_TAGS:
         nodes = meta.findall(tag)
@@ -362,7 +364,7 @@ def _language_rows(sub: Submission, meta) -> list[dict]:
             continue
         for node in nodes:
             lang = node.get("lang")
-            if lang and lang != "no" and SCHEMA_LANG.match(lang) and not LANG_CODE.match(lang):
+            if lang and lang not in BARE_LANGS and SCHEMA_LANG.match(lang) and not LANG_CODE.match(lang):
                 rows.append(finding("addon.lang-format", sub.xml_path, node.sourceline, f"{tag}@{lang}",
                                     f"lang=\"{lang}\" on <{tag}> is not a language and country code such as "
                                     f"de_DE"))

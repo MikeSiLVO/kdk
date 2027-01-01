@@ -221,6 +221,13 @@ class TestMetadata(AddonCase):
         self.assertEqual(self.rules(clean_files(metadata=meta), "addon.lang"), ["addon.lang-en-gb",
                                                                                 "addon.lang-format"])
 
+    def test_languages_without_a_country(self):
+        """Bare codes pass where Kodi's language has no country, and for "no"; ga warns."""
+        source = '<summary lang="en_GB">Shows a thing</summary>'
+        bare = "".join(f'<summary lang="{code}">X</summary>' for code in ("eo", "fil", "mi", "szl", "no", "ga"))
+        rows = self.rows(clean_files(metadata=METADATA.replace(source, source + bare)), "addon.lang")
+        self.assertEqual([r["subject"] for r in rows], ["summary@ga"])
+
     def test_language_with_country(self):
         """A <language> code with a country warns; two-letter codes pass."""
         rows = self.rows(clean_files(metadata=METADATA + "\n    <language>en_GB de</language>"), "addon.language")
