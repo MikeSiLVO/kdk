@@ -14,7 +14,7 @@ from lxml import etree as ET
 
 from ..libs.addon.addon import Addon
 from .access import last_name
-from .fallbacks import _before, replaced_fallback, translatepath_fallback
+from .fallbacks import _before, never_runs, replaced_fallback, translatepath_fallback
 from .names import Names, file_names
 from .origins import _bindings, finder, own_nodes
 from .plugin import _parents_of
@@ -170,7 +170,7 @@ def check(sub: Submission) -> list[dict]:
                                         "only from an enabled repository; the Kodi repo accepts it only for an "
                                         "add-on in the official repo"))
             elif isinstance(node, ast.Call):
-                rows += _call_rows(sub, rel, node, names.call(node), names)
+                rows += _call_rows(sub, rel, node, names, parents)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
                 called, args = names.call(node.value), node.value.args
                 # a bare getCondVisibility on a fixed condition is a wait for the GUI lock
@@ -417,6 +417,8 @@ def _name_rows(sub: Submission, rel: str, node, names: Names, parents: dict, rep
                         "AttributeError; use xbmcvfs.translatePath" if severity is None else
                         "xbmc.translatePath is deprecated, and removed in Kodi 20 (Nexus) and newer; use "
                         "xbmcvfs.translatePath", severity)]
+    if name in REMOVED and never_runs(node, parents, sub.release):
+        return []
     if name in REMOVED:
         return [finding("py.removed-api", path, line, name,
                         f"{name} no longer exists and raises at run time; {REMOVED[name]}")]
@@ -478,25 +480,35 @@ def _keywords(node: ast.Call) -> set[str]:
     return {k.arg for k in node.keywords if k.arg}
 
 
-def _call_rows(sub: Submission, rel: str, node: ast.Call, called: str | None, names: Names) -> list[dict]:
+def _fits_offscreen(arg: ast.expr) -> bool:
+    """True for what a ListItem's offscreen argument takes: True, False or a name spelled so."""
+    return isinstance(arg, ast.Constant) and isinstance(arg.value, bool) or last_name(arg) == "offscreen"
+
+
+def _removed_argument(sub: Submission, node: ast.Call, called: str | None) -> str:
+    """Message for a call that passes an argument the branch's Kodi does not take, else empty."""
+    keywords, given = _keywords(node), len(node.args)
+    if called == "xbmcgui.ListItem" and (keywords & {"iconImage", "thumbnailImage"} or
+                                         any(not _fits_offscreen(arg) for arg in node.args[3:])):
+        return "xbmcgui.ListItem() takes label, label2, path and offscreen; set icons with setArt"
+    if called in ("xbmcgui.Dialog.yesno", "xbmcgui.Dialog.ok") and (
+            keywords & {"line1", "line2", "line3"} or (called.endswith(".ok") and given > 2)):
+        return f"{called.rsplit('.', 1)[1]}() takes a heading and one message; line1 to line3 are gone"
+    if called in ("xbmcgui.DialogProgress.create", "xbmcgui.DialogProgress.update") and (
+            keywords & {"line2", "line3"} or given > 2):
+        return f"DialogProgress.{called.rsplit('.', 1)[1]}() takes one message; line2 and line3 are gone"
+    if called == "xbmcgui.ControlEdit" and "isPassword" in keywords:
+        return "ControlEdit no longer takes isPassword; use setType with xbmcgui.INPUT_TYPE_PASSWORD"
+    if called == "xbmc.startServer" and sub.release != "matrix" and (given > 2 or "bWait" in keywords):
+        return "xbmc.startServer() no longer takes the wait argument"
+    return ""
+
+
+def _call_rows(sub: Submission, rel: str, node: ast.Call, names: Names, parents: dict) -> list[dict]:
     """Rows for one call: arguments, resume keys, waits, other add-ons, builtins and JSON-RPC."""
-    path, line, rows = sub.abs(rel), node.lineno, []
-    keywords = _keywords(node)
-    removed = None
-    if called == "xbmcgui.ListItem" and (keywords & {"iconImage", "thumbnailImage"} or (
-            len(node.args) > 3 and not (isinstance(node.args[3], ast.Constant) and isinstance(node.args[3].value, bool)))):
-        removed = "xbmcgui.ListItem() takes label, label2, path and offscreen; set icons with setArt"
-    elif called in ("xbmcgui.Dialog.yesno", "xbmcgui.Dialog.ok") and (
-            keywords & {"line1", "line2", "line3"} or (called.endswith(".ok") and len(node.args) > 2)):
-        removed = f"{called.rsplit('.', 1)[1]}() takes a heading and one message; line1 to line3 are gone"
-    elif called in ("xbmcgui.DialogProgress.create", "xbmcgui.DialogProgress.update") and (
-            keywords & {"line2", "line3"} or len(node.args) > 2):
-        removed = f"DialogProgress.{called.rsplit('.', 1)[1]}() takes one message; line2 and line3 are gone"
-    elif called == "xbmcgui.ControlEdit" and "isPassword" in keywords:
-        removed = "ControlEdit no longer takes isPassword; use setType with xbmcgui.INPUT_TYPE_PASSWORD"
-    elif called == "xbmc.startServer" and sub.release != "matrix" and (len(node.args) > 2 or "bWait" in keywords):
-        removed = "xbmc.startServer() no longer takes the wait argument"
-    if removed:
+    path, line, called = sub.abs(rel), node.lineno, names.call(node)
+    rows, removed = [], _removed_argument(sub, node, called)
+    if removed and not never_runs(node, parents, sub.release):
         rows.append(finding("py.removed-api", path, line, called or "", f"{removed}; the call raises at run time"))
     method = node.func.attr if isinstance(node.func, ast.Attribute) else ""
     if method in ("setProperty", "getProperty") and called and called.startswith("xbmcgui.ListItem.") and \

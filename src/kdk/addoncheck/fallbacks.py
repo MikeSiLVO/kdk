@@ -1,12 +1,16 @@
-"""Fallback tests for old Kodi names: whether newer Kodi runs the replacement instead."""
+"""Fallback tests for old Kodi names: whether newer Kodi skips them or runs the replacement."""
 
 from __future__ import annotations
 
 import ast
+import operator
 import re
 
 from .names import Names, _key
+from .releases import MAJORS
 
+COMPARES = {ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
+            ast.Eq: operator.eq, ast.NotEq: operator.ne}
 BROAD = {"Exception", "BaseException"}
 OLD_PATH, NEW_PATH = "xbmc.translatePath", "xbmcvfs.translatePath"
 # a condition on Kodi's version, by name or number, or TYPE_CHECKING, false when Kodi runs it
@@ -35,6 +39,70 @@ def replaced_fallback(node, parents: dict, replacement: str) -> bool:
                 return True
         parent = parents.get(parent)
     return False
+
+
+def never_runs(node, parents: dict, branch: str) -> bool:
+    """True when a version test keeps the branch's Kodi and every newer one away from it."""
+    child, parent, oldest = node, parents.get(node), MAJORS[branch]
+    while parent is not None:
+        if isinstance(parent, (ast.If, ast.IfExp)) and child is not parent.test:
+            inside = child is parent.body or isinstance(parent.body, list) and child in parent.body
+            if _outcome(parent.test, oldest) is (not inside):
+                return True
+        if any(isinstance(statement, ast.If) and _ends(statement, oldest) for statement in _before(child, parent)):
+            return True
+        child, parent = parent, parents.get(parent)
+    return False
+
+
+def _ends(block: ast.If, oldest: int) -> bool:
+    """True when the side of a version test newer Kodi takes ends by skipping the code after it."""
+    outcome = _outcome(block.test, oldest)
+    taken = [] if outcome is None else block.body if outcome else block.orelse
+    return bool(taken) and isinstance(taken[-1], (ast.Return, ast.Raise, ast.Continue, ast.Break))
+
+
+def _outcome(test: ast.expr, oldest: int) -> bool | None:
+    """What a version test gives on that Kodi and every newer one; None when mixed or unknown."""
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        given = _outcome(test.operand, oldest)
+        return None if given is None else not given
+    if isinstance(test, ast.BoolOp):
+        decides = isinstance(test.op, ast.Or)
+        parts = [_outcome(value, oldest) for value in test.values]
+        return decides if decides in parts else None if None in parts else not decides
+    if isinstance(test, ast.Compare):
+        return _comparison(test, oldest)
+    python = re.search(r"\bpy(?:thon)?_?([23])$", ast.unparse(test), re.IGNORECASE)
+    return python.group(1) == "3" if python else None
+
+
+def _comparison(test: ast.Compare, oldest: int) -> bool | None:
+    """What a fixed-version comparison gives on that Kodi and newer; None when mixed or unknown."""
+    compare, wanted = COMPARES.get(type(test.ops[0])), _version(test.comparators[0])
+    left = ast.unparse(test.left)
+    if compare is None or wanted is None or len(test.ops) > 1 or re.search(r"minor|\[1\]", left):
+        return None
+    if PYTHON_TEST.search(left):
+        running = [(3, minor) for minor in range(8, 30)] if len(wanted) > 1 else [(3,)]
+    elif KODI_TEST.search(ast.unparse(test)):
+        running, wanted = [(major,) for major in range(oldest, max(MAJORS.values()) + 1)], wanted[:1]
+    else:
+        return None
+    given = {compare(version, wanted) for version in running}
+    return given.pop() if len(given) == 1 else None
+
+
+def _version(node: ast.expr) -> tuple[float, ...] | None:
+    """Version a number, text, tuple or a name holding a release's name stands for, else None."""
+    if isinstance(node, ast.Tuple):
+        parts = [part.value for part in node.elts if isinstance(part, ast.Constant) and isinstance(part.value, int)]
+        return tuple(parts) if parts and len(parts) == len(node.elts) else None
+    if isinstance(node, ast.Constant):
+        number = re.fullmatch(r"\d{1,2}(\.\d+)?", str(node.value))
+        return (float(number.group()),) if number else None
+    named = [major for name, major in MAJORS.items() if len(name) > 1 and name in ast.unparse(node).lower()]
+    return (named[0],) if named else None
 
 
 def translatepath_fallback(node, parents: dict, names: Names) -> bool:

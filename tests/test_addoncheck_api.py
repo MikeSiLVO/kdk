@@ -137,6 +137,28 @@ class TestRemoved(AddonCase):
                 "xbmcgui.Dialog().ok('h', 'a', 'b')\nd = xbmcgui.DialogProgress()\nd.create('h', 'l1', 'l2')\n")
         self.assertEqual(len(self.rows(code(body), "py.removed")), 5)
 
+    def test_removed_for_older_kodi_only(self):
+        """An old call no Kodi from 19 on reaches is fine; one newer Kodi may reach fails."""
+        old = "xbmcgui.Dialog().ok('h', line1='x')"
+        for guard in ("if kodi_version_major() < 19:\n    {0}\n", "if KODI_MAJOR >= KODI_MATRIX:\n    pass\nelse:\n    {0}\n",
+                      "if kodi_major() < '19':\n    {0}\n", "a = 1 if six.PY3 else {0}\n", "if not PY3:\n    {0}\n",
+                      "if sys.version_info < (3, 0):\n    {0}\n", "if PY2 or kodi_version <= 18:\n    {0}\n",
+                      "def a():\n    if KODI_VERSION_MAJOR > 13:\n        return 1\n    {0}\n"):
+            with self.subTest(guard):
+                self.assertEqual(self.rows(code(guard.format(old)), "py.removed"), [])
+                self.assertEqual(self.rows(code(guard.format("xbmc.LOGNOTICE")), "py.removed"), [])
+        for guard in ("if kodi_version_major() >= 19:\n    {0}\n", "if kodi_version < 20:\n    {0}\n",
+                      "a = {0} if PY3 else 1\n", "if sys.version_info < (3, 12):\n    {0}\n", "if count < 19:\n    {0}\n",
+                      "if sys.version_info.minor < 3:\n    {0}\n", "if PY2 or debug:\n    {0}\n",
+                      "def a():\n    if KODI_VERSION_MAJOR < 19:\n        return 1\n    {0}\n"):
+            with self.subTest(guard):
+                self.assertEqual(len(self.rows(code(guard.format(old)), "py.removed", release="matrix")), 1)
+
+    def test_offscreen_by_name(self):
+        """A ListItem's fourth argument called offscreen is today's signature."""
+        body = "def item(label, offscreen=False):\n    return xbmcgui.ListItem(label, '', 'p', offscreen)\n"
+        self.assertEqual(self.rows(code(body), "py.removed"), [])
+
     def test_start_server_wait(self):
         """The wait argument of startServer is gone from nexus on."""
         files = code("xbmc.startServer(1, True, False)\n")
