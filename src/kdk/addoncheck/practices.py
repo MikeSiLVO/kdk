@@ -11,7 +11,7 @@ from lxml import etree as ET
 
 from . import access, origins
 from .aborts import Aborts
-from .names import Names, _module_libraries, file_names, reached
+from .names import Names, file_names, reached
 from .releases import PACKAGED_PYTHON, python_level, python_reason
 from .rules import ERROR, HINT, finding
 from .submission import PARSER, Submission
@@ -80,11 +80,9 @@ def check(sub: Submission) -> list[dict]:
     aborts = Aborts(sub)
     for rel, tree in sub.own_code().items():
         rows += _file_rows(sub, rel, tree, aborts)
-    libraries = _module_libraries(sub)
     for root in sub.bundled_roots():
         package = root.rsplit("/", 1)[-1]
-        # a package right in a module add-on's library is the module itself
-        if sub.repo_module(package) and root.removesuffix(package) not in libraries:
+        if sub.repo_module(package) and not sub.own_library(root):
             rows.append(finding("py.vendored-module", sub.abs(root), 0, root + "/",
                                 f"{root}/ bundles {package}, which the Kodi repo ships as a module add-on; import "
                                 f"that instead", HINT))

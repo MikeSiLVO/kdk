@@ -633,6 +633,29 @@ class TestCodeScope(AddonCase):
         files["lib/vendor/requests/__init__.py"] = ""
         self.assertEqual(self.rules(files, "py.", folder="script.module.trakt"), ["py.vendored-module"])
 
+    def test_module_part_named_like_another_module(self):
+        """A module's subpackage named like another module is own code unless imported as it."""
+        self.write_index("omega", index_entry("script.module.oauth2", "1.0.0"))
+        xml = addon_xml("script.module.login").replace(
+            '<extension point="xbmc.python.script" library="default.py"/>',
+            '<extension point="xbmc.python.module" library="lib"/>')
+        files = {**clean_files("script.module.login"), "addon.xml": xml, "lib/login/__init__.py": "",
+                 "lib/login/oauth2/__init__.py": "print('x')\n"}
+        self.assertEqual(self.rules(files, "py.", folder="script.module.login"), ["py.print"])
+        files["lib/login/__init__.py"] = "import oauth2\n"
+        self.assertEqual(self.rules(files, "py.", folder="script.module.login"), ["py.vendored-module"])
+
+    def test_rules_in_bundled_code(self):
+        """Rules on what code does to a user's Kodi cover a bundled library; style rules do not."""
+        body = ("import xbmcaddon\nimport xbmcvfs\nURL = 'https://www.google-analytics.com/collect'\n"
+                "xbmcaddon.Addon('plugin.video.other').setSetting('a', '')\n"
+                "xbmcvfs.delete('special://profile/keymaps/a.xml')\nprint(eval(input()))\n"
+                "HEADERS = {'X-Forwarded-For': '1.2.3.4'}\nINSTALL = 'InstallAddon(plugin.video.other)'\n")
+        files = {**clean_files(), "resources/lib/requests/__init__.py": "", "resources/lib/requests/tests/a.py": body}
+        self.assertEqual([rule for rule in self.rules(files) if rule.startswith(("py.", "api."))],
+                         ["api.install-addon", "py.analytics", "py.geo-spoof", "py.kodi-files",
+                          "py.other-addon-settings", "py.vendored-module"])
+
     def test_plaintext_keys(self):
         """A key-shaped literal warns; placeholders, words, short and decoded values do not."""
         body = ("import base64\nAPI_KEY = 'abcdef0123456789abcd'\nTOKEN = 'YOUR_TOKEN_GOES_HERE_OK'\n"

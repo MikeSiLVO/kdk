@@ -125,6 +125,18 @@ class TestReport(AddonCase):
             self.tmp_reset()
             self.assertEqual(self.payload({**files, f"lib/{name}": ""})["bundled"], ["lib/"], name)
 
+    def test_bundled_libraries(self):
+        """A vendor folder names the libraries directly in it, a library itself; all files count."""
+        payload = self.payload({**clean_files(), "lib/vendor/__init__.py": "", "lib/vendor/LICENSES.md": "MIT",
+                                "lib/vendor/js2py/__init__.py": "", "lib/vendor/js2py/es6/__init__.py": "",
+                                "lib/vendor/six.py": "", "resources/lib/requests/__init__.py": "",
+                                "resources/lib/requests/packages/__init__.py": ""})
+        self.assertEqual(payload["libraries"], [
+            {"folder": "lib/vendor/", "files": 5, "names": ["js2py", "six"]},
+            {"folder": "resources/lib/requests/", "files": 2, "names": ["requests"]}])
+        self.tmp_reset()
+        self.assertEqual(self.payload(clean_files())["libraries"], [])
+
     def test_compare_two_runs(self):
         """A fixed and a new finding between two add-on runs, with the add-on metadata on top."""
         base = self.payload({**clean_files(), "resources/bad.json": "{"})

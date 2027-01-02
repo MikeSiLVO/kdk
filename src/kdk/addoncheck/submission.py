@@ -18,6 +18,9 @@ METADATA_POINTS = ("xbmc.addon.metadata", "kodi.addon.metadata")
 MODULE_NAMES = {"requests", "urllib3", "chardet", "idna", "certifi", "six", "bs4", "soupsieve", "dateutil",
                 "simplejson", "yaml", "html5lib", "websocket", "routing"}
 
+# names of folders that hold several libraries, without underscores around them
+COLLECTORS = {"vendor", "vendored", "third_party", "thirdparty", "external", "externals", "extern"}
+
 DEV_FOLDERS = {"tests", "test", "__pycache__", ".idea", ".vscode", ".claude", ".ruff_cache", ".mypy_cache",
                ".pytest_cache", ".tox", "typings"}
 
@@ -157,14 +160,50 @@ class Submission:
             self._bundled_roots = self._find_bundled()
         return self._bundled_roots
 
+    def bundled_libraries(self) -> list[dict]:
+        """Each bundled folder with its file count and the names of the libraries in it."""
+        return [{"folder": root + "/", "files": sum(rel.startswith(root + "/") for rel in self.files),
+                 "names": self._library_names(root)}
+                for root in sorted(self.bundled_roots())]
+
+    def _library_names(self, root: str) -> list[str]:
+        """Names of the packages and modules in a folder that collects libraries, else its own."""
+        name = root.rsplit("/", 1)[-1]
+        collects = name.strip("_").lower().replace("-", "_") in COLLECTORS
+        return sorted(self._python_names(root + "/") if collects else ()) or [name]
+
+    def _python_names(self, prefix: str) -> set[str]:
+        """Names of the packages and modules right under a folder prefix."""
+        found = {rel[len(prefix):].split("/")[0] for rel in self.files if rel.startswith(prefix) and rel.endswith(".py")}
+        return {part.removesuffix(".py") for part in found} - {"__init__"}
+
+    def module_libraries(self) -> list[str]:
+        """Folder prefixes of the add-on's module libraries, which other add-ons import from."""
+        found = []
+        for extension in self.root.findall("extension") if self.root is not None else []:
+            if extension.get("point") == "xbmc.python.module":
+                library = (extension.get("library") or "").replace("\\", "/").strip("/")
+                found.append("" if library in ("", ".") else library + "/")
+        return found
+
+    def own_library(self, package: str) -> bool:
+        """True for a module add-on's own package, named like it or alone in its library folder."""
+        name = package.rsplit("/", 1)[-1]
+        prefix, libraries = package.removesuffix(name), self.module_libraries()
+        title = self.addon_id.lower().removeprefix("script.module.").replace("-", "_")
+        if name.lower() in (title, title.rsplit(".", 1)[-1]):
+            return package.startswith(tuple(libraries))
+        return prefix in libraries and self._python_names(prefix) == {name}
+
     def repo_module(self, name: str) -> bool:
         """True when the Kodi repo ships a module add-on with that import name."""
         return name.lower() in MODULE_NAMES or name.lower() in {
             i[len("script.module."):].lower().replace("-", "_")
             for i in self.index.ids(self.release) if i.startswith("script.module.")}
 
-    def _bundles_module(self, name: str) -> bool:
-        """True for a repo module's name if well known, imported as such or in a module add-on."""
+    def _bundles_module(self, package: str) -> bool:
+        """True for a repo module's name if well known, imported as such or the add-on's own."""
+        name = package.rsplit("/", 1)[-1]
         if name.lower() in MODULE_NAMES or not self.repo_module(name):
             return name.lower() in MODULE_NAMES
         imports = [n for tree in self.trees().values() for n in ast.walk(tree)
@@ -172,7 +211,7 @@ class Submission:
         modules = [m for n in imports for m in ([n.module or ""] if isinstance(n, ast.ImportFrom)
                                                 else [alias.name for alias in n.names])]
         # a module add-on need not import its own library
-        return self.module or any(m.split(".")[0] == name for m in modules)
+        return self.own_library(package) or any(m.split(".")[0] == name for m in modules)
 
     def _find_bundled(self) -> tuple[str, ...]:
         """Find package folders that hold a license, sit beside package metadata or are a module."""
@@ -184,7 +223,7 @@ class Submission:
             inside = [rel[len(package) + 1:] for rel in self.files if rel.startswith(package + "/")]
             beside = [d[len(prefix):] for d in self.dirs if d.startswith(prefix) and "/" not in d[len(prefix):]]
             meta = name.lower().replace("-", "_")
-            if (any("/" not in f and _LICENSE_FILE.match(f) for f in inside) or self._bundles_module(name)
+            if (any("/" not in f and _LICENSE_FILE.match(f) for f in inside) or self._bundles_module(package)
                     or any(d.lower().replace("-", "_").startswith(meta) and d.endswith((".dist-info", ".egg-info"))
                            for d in beside)):
                 roots.append(package)
@@ -227,6 +266,21 @@ class Submission:
     def abs(self, rel: str) -> str:
         """Absolute path of a path relative to the add-on folder."""
         return os.path.join(self.path, *rel.split("/")) if rel else self.path
+
+
+class BundledCode(Submission):
+    """An add-on with its bundled code in place of its own, for rules that hold whoever wrote it."""
+
+    def __init__(self, sub: Submission):
+        sub.trees()
+        sub.bundled_roots()
+        self.__dict__.update(vars(sub))
+        self.notices: list[str] = []
+        self.shared: dict[str, object] = {}
+
+    def own_code(self) -> dict[str, ast.Module]:
+        """Syntax trees of the bundled Python, tests in it included."""
+        return {rel: tree for rel, tree in self.trees().items() if self.bundled(rel)}
 
 
 def never_shown(setting) -> bool:

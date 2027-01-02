@@ -134,7 +134,7 @@ def reached(sub: Submission) -> set[str]:
     if "reached" not in sub.shared:
         trees = sub.trees()
         names = _Layout(trees)
-        libraries = tuple(_module_libraries(sub))
+        libraries = tuple(sub.module_libraries())
         stack = [rel for rel in trees if rel in sub.entry_files or rel.startswith(libraries)]
         found: set[str] = set() if stack else set(trees)
         stack += [f for text in _data_texts(sub) for f in names.named(text)]
@@ -191,16 +191,6 @@ class _Layout:
             return None
         package = head.replace("\\", "/").replace("/", ".").strip(".")
         return self.packages.get(package, set()) if package.count(".") + 1 >= shortest else set()
-
-
-def _module_libraries(sub: Submission) -> list[str]:
-    """Folder prefixes of the add-on's module libraries, which other add-ons import from."""
-    found = []
-    for extension in sub.root.findall("extension") if sub.root is not None else []:
-        if extension.get("point") == "xbmc.python.module":
-            library = (extension.get("library") or "").replace("\\", "/").strip("/")
-            found.append("" if library in ("", ".") else library + "/")
-    return found
 
 
 def _data_texts(sub: Submission) -> list[str]:
