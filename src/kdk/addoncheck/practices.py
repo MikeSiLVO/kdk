@@ -82,7 +82,7 @@ def check(sub: Submission) -> list[dict]:
         rows += _file_rows(sub, rel, tree, aborts)
     for root in sub.bundled_roots():
         package = root.rsplit("/", 1)[-1]
-        if sub.repo_module(package) and not sub.own_library(root):
+        if sub.repo_module(package):
             rows.append(finding("py.vendored-module", sub.abs(root), 0, root + "/",
                                 f"{root}/ bundles {package}, which the Kodi repo ships as a module add-on; import "
                                 f"that instead", HINT))

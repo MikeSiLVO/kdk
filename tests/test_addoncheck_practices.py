@@ -642,15 +642,15 @@ class TestCodeScope(AddonCase):
         self.assertEqual(self.rules(files, "py."), ["py.vendored-module"])
 
     def test_module_is_not_its_own_copy(self):
-        """A module add-on's library is not checked, and only another module inside it is a hint."""
+        """A module add-on's library is its own code; only another module inside it is a hint."""
         self.write_index("omega", index_entry("script.module.trakt", "1.0.0"))
         xml = addon_xml("script.module.trakt").replace(
             '<extension point="xbmc.python.script" library="default.py"/>',
             '<extension point="xbmc.python.module" library="lib"/>')
         files = {**clean_files("script.module.trakt"), "addon.xml": xml, "lib/trakt/__init__.py": "print('x')\n"}
-        self.assertEqual(self.rules(files, "py.", folder="script.module.trakt"), [])
-        files["lib/vendor/requests/__init__.py"] = ""
-        self.assertEqual(self.rules(files, "py.", folder="script.module.trakt"), ["py.vendored-module"])
+        self.assertEqual(self.rules(files, "py.", folder="script.module.trakt"), ["py.print"])
+        files["lib/vendor/requests/__init__.py"] = "print('x')\n"
+        self.assertEqual(self.rules(files, "py.", folder="script.module.trakt"), ["py.print", "py.vendored-module"])
 
     def test_module_part_named_like_another_module(self):
         """A module's subpackage named like another module is own code unless imported as it."""

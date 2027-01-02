@@ -137,6 +137,26 @@ class TestReport(AddonCase):
         self.tmp_reset()
         self.assertEqual(self.payload(clean_files())["libraries"], [])
 
+    def test_own_library_is_not_bundled(self):
+        """A module add-on's library folder and its own package stay out, licensed or not."""
+        self.write_index("omega", index_entry("script.module.trakt", "1.0.0"))
+        for addon_id, files, bundled in (
+                ("script.module.trakt", ("trakt/__init__.py", "trakt/LICENSE", "six/__init__.py"), ["lib/six/"]),
+                ("script.module.six", ("__init__.py", "LICENSE", "six/__init__.py", "six-1.16.dist-info/METADATA"), []),
+                ("script.module.soup4", ("bs4/__init__.py", "bs4/LICENSE"), []),
+                ("script.module.soup4", ("bs4/__init__.py", "six/__init__.py"), ["lib/bs4/", "lib/six/"]),
+                ("script.module.tubed.api", ("tubed_api/__init__.py", "tubed_api/LICENSE", "service.py"), []),
+                ("script.module.requests", ("requests/__init__.py", "requests/packages/urllib3/__init__.py"),
+                 ["lib/requests/packages/urllib3/"]),
+                ("script.test", ("six/__init__.py",), ["lib/six/"])):
+            self.tmp_reset()
+            tree = {**clean_files(addon_id), **{f"lib/{file}": "" for file in files}}
+            if addon_id != "script.test":
+                tree["addon.xml"] = tree["addon.xml"].replace(
+                    '<extension point="xbmc.python.script" library="default.py"/>',
+                    '<extension point="xbmc.python.module" library="lib"/>')
+            self.assertEqual(self.run_check(tree, folder=addon_id)["bundled"], bundled, (addon_id, files))
+
     def test_compare_two_runs(self):
         """A fixed and a new finding between two add-on runs, with the add-on metadata on top."""
         base = self.payload({**clean_files(), "resources/bad.json": "{"})
