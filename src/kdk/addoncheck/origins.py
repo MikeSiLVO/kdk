@@ -44,13 +44,16 @@ def _combined(kinds: list[str]) -> str:
 
 
 class Origins:
-    """Origin finder for one run; parents, imports and function returns are worked out once."""
+    """Origin finder for one run; parents, imports, calls, parameters and returns are found once."""
 
     def __init__(self, sub: Submission):
         self.sub = sub
         self.parents: dict[str, dict[ast.AST, ast.AST]] = {}
         self.imports: dict[str, list[tuple[str, str, str]]] = {}
         self.returned: dict[int, str] = {}
+        self.handed: dict[tuple[str, int, str], str] = {}
+        self.aliases: dict[str, set[str]] = {}
+        self.called: dict[str, list[tuple[str, ast.Call]]] = {}
 
     def of(self, rel: str, expr: ast.AST, depth: int, seen: set) -> str:
         """Origin of an expression in the file; UNKNOWN past the cap on name and attribute hops."""
@@ -81,15 +84,20 @@ class Origins:
         return _combined([self.of(rel, part, depth, seen) for part in parts])
 
     def _name(self, rel: str, node: ast.Name, depth: int, seen: set) -> str:
-        """Origin of a name: sys.argv, or every value the function or module binds it to."""
+        """Origin of a name: sys.argv, every value bound to it, or what calls pass a parameter."""
         if file_names(self.sub, rel).qualify(node) == "sys.argv":
             return URL
         values = self.bindings(rel, node)
-        if not values:
-            return UNKNOWN
         key = (rel, id(self._scope(rel, node)), node.id)
         if key in seen:
             return OWN
+        if not values:
+            if key not in self.handed:
+                self.handed[key] = OWN
+                passed = [self.of(file, arg, depth, seen | {key}) for file, arg in self.passed(rel, node, True) if arg]
+                # the calls found may not be all of them
+                self.handed[key] = URL if URL in passed else UNKNOWN
+            return self.handed[key]
         return _combined([self.of(rel, value, depth, seen | {key}) for value in values])
 
     def _attribute(self, rel: str, node: ast.Attribute, depth: int, seen: set) -> str:
@@ -139,22 +147,26 @@ class Origins:
         target = self.function(rel, func)
         return self._returns(*target, depth, seen) if target else UNKNOWN
 
-    def passed(self, rel: str, node: ast.AST) -> list[tuple[str, ast.expr | None]]:
-        """File and argument, None if left out, of each own call that may fill a parameter."""
+    def passed(self, rel: str, node: ast.AST, sure: bool = False) -> list[tuple[str, ast.expr | None]]:
+        """File and argument, if given, of calls that may, or only that do, fill a parameter."""
         function = self._scope(rel, node)
         if not isinstance(node, ast.Name) or not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
             return []
         params = [a.arg for a in function.args.posonlyargs + function.args.args]
-        if node.id not in params + [a.arg for a in function.args.kwonlyargs]:
+        if node.id in ("self", "cls") or node.id not in params + [a.arg for a in function.args.kwonlyargs]:
             return []
         index = params.index(node.id) - (params[0] in ("self", "cls")) if node.id in params else len(params)
-        return [(file, argument(call, index, node.id)) for file, call in self.calls(rel, function)]
+        return [(file, argument(call, index, node.id)) for file, call in self.calls(rel, function, sure)]
 
-    def calls(self, rel: str, function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[tuple[str, ast.Call]]:
-        """File and node of each own call that may run the function, Kodi's own of that name out."""
-        return [(file, call) for file, tree in self.sub.own_code().items() for call in ast.walk(tree)
-                if isinstance(call, ast.Call) and last_name(call.func) == function.name and
-                self.function(file, call.func) in (None, (rel, function)) and
+    def calls(self, rel: str, function: ast.FunctionDef | ast.AsyncFunctionDef,
+              sure: bool = False) -> list[tuple[str, ast.Call]]:
+        """File and node of calls that may, or only that do, run the function, Kodi's own out."""
+        if not self.called:
+            for file, tree in self.sub.calling_code().items():
+                for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+                    self.called.setdefault(last_name(call.func), []).append((file, call))
+        return [(file, call) for file, call in self.called.get(function.name, ()) if
+                self.function(file, call.func) in ([(rel, function)] if sure else [(rel, function), None]) and
                 not (file_names(self.sub, file).call(call) or "").startswith("xbmc")]
 
     def function(self, rel: str, func: ast.AST) -> tuple[str, ast.AST] | None:
@@ -168,9 +180,10 @@ class Origins:
             found = [_defined(trees, file, name) for local, file, name in self.imports[rel] if local == func.id]
             if found:
                 return found[0]
+            if rel not in self.aliases:
+                self.aliases[rel] = {n.asname or n.name for n in ast.walk(trees[rel]) if isinstance(n, ast.alias)}
             # an import that can't be followed hides a function of the same name
-            outside = any(isinstance(n, ast.alias) and (n.asname or n.name) == func.id for n in ast.walk(trees[rel]))
-            return None if outside else self._local(rel, func)
+            return None if func.id in self.aliases[rel] else self._local(rel, func)
         if not (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)):
             return None
         owner = func.value.id

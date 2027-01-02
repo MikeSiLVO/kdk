@@ -580,6 +580,25 @@ class TestRiskyCode(AddonCase):
                                           "exec(action + '()')\n"}
         self.assertEqual([(r["line"], r["severity"]) for r in self.rows(files, "py.eval")], [(3, "error")])
 
+    def test_eval_of_an_argument(self):
+        """A plugin URL parameter a call hands over is an error; own text and a dict get() warn."""
+        main = ("import sys\nfrom urllib.parse import parse_qs\nfrom resources.lib import util\n"
+                "args = parse_qs(sys.argv[2][1:])\n")
+        run = "def run(text):\n    return eval(text + '()')\n"
+        for body, call, severity in ((run, "util.run(args['mode'][0])", "error"), (run, "util.run('play')", "warning"),
+                                     ("class A:\n  def get(self, key): return eval(key)\n", "args.get('a')", "warning"),
+                                     ("class A:\n  def get(self): return eval(self)\n", "args.get()", "warning")):
+            files = {**clean_files(), "resources/lib/util.py": body, "default.py": f"{main}{call}\n"}
+            self.assertEqual([r["severity"] for r in self.rows(files, "py.eval")], [severity], call)
+
+    def test_eval_in_bundled_code(self):
+        """An eval in a library counts only once the add-on hands it a plugin URL parameter."""
+        main = "import sys\nfrom urllib.parse import parse_qs\nfrom resources.lib.requests import run\n"
+        for call, expected in (("run('1')", []), ("run(parse_qs(sys.argv[2][1:])['mode'][0])", ["error"])):
+            files = {**clean_files(), "default.py": f"{main}{call}\n",
+                     "resources/lib/requests/__init__.py": "def run(text):\n    return eval(text)\n"}
+            self.assertEqual([r["severity"] for r in self.rows(files, "py.eval")], expected, call)
+
     def test_geo_spoof(self):
         """Setting the header is an error; reading it is not."""
         body = ("headers = {'X-Forwarded-For': '1.2.3.4'}\nheaders['x-forwarded-for'] = '5.6.7.8'\n"

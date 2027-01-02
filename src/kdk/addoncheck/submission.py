@@ -249,6 +249,10 @@ class Submission:
                 and not any(part.lower() in DEV_FOLDERS or part.lower().endswith(".egg-info")
                             for part in rel.split("/")[:-1])}
 
+    def calling_code(self) -> dict[str, ast.Module]:
+        """Syntax trees searched for the calls that hand a function its arguments."""
+        return self.own_code()
+
     def xml_texts(self) -> list[tuple[str, int, str]]:
         """File, line and value of all element text and attributes in the XML files that parse."""
         texts = []
@@ -281,6 +285,10 @@ class BundledCode(Submission):
     def own_code(self) -> dict[str, ast.Module]:
         """Syntax trees of the bundled Python, tests in it included."""
         return {rel: tree for rel, tree in self.trees().items() if self.bundled(rel)}
+
+    def calling_code(self) -> dict[str, ast.Module]:
+        """Syntax trees of the bundled Python and the add-on's own, which passes text into it."""
+        return {**super().own_code(), **self.own_code()}
 
 
 def never_shown(setting) -> bool:
